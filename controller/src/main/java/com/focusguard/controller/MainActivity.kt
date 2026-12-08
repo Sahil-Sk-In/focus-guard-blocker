@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.UserManager
+import android.text.InputType
 import android.view.Gravity
 import android.view.WindowInsets
 import android.widget.Button
@@ -38,9 +39,8 @@ class MainActivity : Activity() {
     private val defaultFamilyDns = "family.cloudflare-dns.com"
 
     private val prefsName = "focus_guard_prefs"
-    private val keyUnlockRequestedAt = "unlock_requested_at"
-    private val keyUnlockDurationDays = "unlock_duration_days"
-    private val defaultCooldownDays = 180L
+    private val keyLockEndAt = "lock_end_at"
+    private val keyLockDays = "lock_days"
 
     private lateinit var dpm: DevicePolicyManager
     private lateinit var statusBadge: TextView
@@ -49,7 +49,6 @@ class MainActivity : Activity() {
     private lateinit var appsSwitch: Switch
     private lateinit var appsSubText: TextView
     private lateinit var browserSwitch: Switch
-    private lateinit var browserSubText: TextView
     private lateinit var dnsLockSwitch: Switch
     private lateinit var dnsSubText: TextView
     private lateinit var unknownSourcesSwitch: Switch
@@ -58,10 +57,11 @@ class MainActivity : Activity() {
     private lateinit var setDnsButton: Button
     private lateinit var packagesContainer: LinearLayout
 
-    private lateinit var unlockStatusText: TextView
-    private lateinit var requestSixMonthButton: Button
-    private lateinit var requestOneYearButton: Button
-    private lateinit var completeUnlockButton: Button
+    private lateinit var lockStatusText: TextView
+    private lateinit var customDaysInput: EditText
+    private lateinit var startLockButton: Button
+    private lateinit var unlockProtectionsButton: Button
+    private lateinit var removeDeviceOwnerButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,7 +104,68 @@ class MainActivity : Activity() {
         headerCard.addView(statusDetailText)
         root.addView(headerCard, cardMargins())
 
-        // 2. Protection Toggles Card
+        // 2. Focus Lock Timer Card (Custom Days: 7, 14, etc.)
+        val timerCard = makeCard(borderColor = "#93C5FD", bgColor = "#F8FAFF")
+        timerCard.addView(makeSectionTitle("Focus Lock Timer (Custom Days)", color = "#1E3A8A"))
+
+        lockStatusText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#1E293B"))
+            setLineSpacing(dp(2).toFloat(), 1.15f)
+            background = makeRoundedBox("#EFF6FF", "#BFDBFE", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+
+        val daysRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        customDaysInput = EditText(this).apply {
+            setText("7")
+            hint = "Days (e.g. 7, 14)"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            textSize = 14f
+            setTextColor(Color.parseColor("#0F172A"))
+            setSingleLine(true)
+            background = makeRoundedBox("#FFFFFF", "#CBD5E1", 8)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, dp(8), 0)
+            }
+        }
+        startLockButton = makeStyledButton(
+            label = "Start Focus Lock",
+            bgColor = "#2563EB",
+            textColor = "#FFFFFF"
+        ) { startCustomFocusLock() }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+        }
+        daysRow.addView(customDaysInput)
+        daysRow.addView(startLockButton)
+
+        unlockProtectionsButton = makeStyledButton(
+            label = "Unlock All Protections (Keep App)",
+            bgColor = "#0F766E",
+            textColor = "#FFFFFF"
+        ) { unlockAllProtections(removeOwner = false) }
+
+        removeDeviceOwnerButton = makeStyledButton(
+            label = "Remove Device Owner (Allow Uninstall)",
+            bgColor = "#DC2626",
+            textColor = "#FFFFFF"
+        ) { unlockAllProtections(removeOwner = true) }
+
+        timerCard.addView(lockStatusText, itemMargins())
+        timerCard.addView(daysRow, itemMargins())
+        timerCard.addView(unlockProtectionsButton, itemMargins())
+        timerCard.addView(removeDeviceOwnerButton, itemMargins(bottomDp = 0))
+        root.addView(timerCard, cardMargins())
+
+        // 3. Protection Toggles Card
         val togglesCard = makeCard()
         togglesCard.addView(makeSectionTitle("Protections"))
 
@@ -121,7 +182,6 @@ class MainActivity : Activity() {
             subtitle = "Blocks YouTube, forces SafeSearch, disables Incognito & DoH bypass"
         )
         browserSwitch = browserRow.first
-        browserSubText = browserRow.second
         togglesCard.addView(browserRow.third, itemMargins())
 
         val dnsRow = makeToggleRow(
@@ -139,7 +199,6 @@ class MainActivity : Activity() {
         unknownSourcesSwitch = unknownRow.first
         togglesCard.addView(unknownRow.third, itemMargins(bottomDp = 12))
 
-        // Compact optional DNS setter row
         val dnsSetterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -173,50 +232,14 @@ class MainActivity : Activity() {
 
         root.addView(togglesCard, cardMargins())
 
-        // 3. Protected Apps Status Card
+        // 4. Target Apps Status Card
         val packagesCard = makeCard()
         packagesCard.addView(makeSectionTitle("Target Apps Status"))
         packagesContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
         packagesCard.addView(packagesContainer)
-        root.addView(packagesCard, cardMargins())
-
-        // 4. Emergency Unlock Timer Card
-        val unlockCard = makeCard(borderColor = "#FCA5A5", bgColor = "#FFFBFB")
-        unlockCard.addView(makeSectionTitle("Unlock Timer", color = "#991B1B"))
-
-        unlockStatusText = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#334155"))
-            setLineSpacing(dp(2).toFloat(), 1.15f)
-            background = makeRoundedBox("#FEF2F2", "#FECACA", 10)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-
-        requestSixMonthButton = makeStyledButton(
-            label = "Start 6-Month Unlock Timer (180 Days)",
-            bgColor = "#D97706",
-            textColor = "#FFFFFF"
-        ) { requestUnlock(180L) }
-
-        requestOneYearButton = makeStyledButton(
-            label = "Start 1-Year Unlock Timer (365 Days)",
-            bgColor = "#B45309",
-            textColor = "#FFFFFF"
-        ) { requestUnlock(365L) }
-
-        completeUnlockButton = makeStyledButton(
-            label = "Complete Unlock (Remove Device Owner)",
-            bgColor = "#DC2626",
-            textColor = "#FFFFFF"
-        ) { completeUnlock() }
-
-        unlockCard.addView(unlockStatusText, itemMargins())
-        unlockCard.addView(requestSixMonthButton, itemMargins())
-        unlockCard.addView(requestOneYearButton, itemMargins())
-        unlockCard.addView(completeUnlockButton, itemMargins(bottomDp = 0))
-        root.addView(unlockCard, cardMargins(bottomDp = 0))
+        root.addView(packagesCard, cardMargins(bottomDp = 0))
 
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#F1F5F9"))
@@ -249,15 +272,26 @@ class MainActivity : Activity() {
         refreshUi()
     }
 
+    private fun isTimerActive(): Boolean {
+        val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+        val endAt = prefs.getLong(keyLockEndAt, 0L)
+        return endAt > System.currentTimeMillis()
+    }
+
     private fun refreshUi() {
         val isOwner = dpm.isDeviceOwnerApp(packageName)
         val admin = FocusAdminReceiver.getComponentName(this)
+        val timerActive = isOwner && isTimerActive()
 
         if (isOwner) {
-            statusBadge.text = "ACTIVE"
+            statusBadge.text = if (timerActive) "LOCKED" else "ACTIVE"
             statusBadge.setTextColor(Color.parseColor("#166534"))
             statusBadge.background = makeRoundedBox("#DCFCE7", "#86EFAC", 20)
-            statusDetailText.text = "Device Owner active • Uninstall via Settings & ADB is blocked."
+            statusDetailText.text = if (timerActive) {
+                "Focus Lock timer is running. Toggles & uninstall are locked until timer ends."
+            } else {
+                "Device Owner active. Set a custom days timer above to lock all switches."
+            }
         } else {
             statusBadge.text = "INACTIVE"
             statusBadge.setTextColor(Color.parseColor("#991B1B"))
@@ -303,26 +337,29 @@ class MainActivity : Activity() {
         val unknownBlocked = isOwner &&
             (restrictions?.getBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, false) == true)
 
-        // Bind switches without triggering listeners
-        bindSwitch(appsSwitch, allAppsLocked, isOwner) { checked ->
+        val switchesEditable = isOwner && !timerActive
+        bindSwitch(appsSwitch, allAppsLocked, switchesEditable) { checked ->
             setTargetAppsLocked(checked)
         }
-        bindSwitch(browserSwitch, browserLocked, isOwner) { checked ->
+        bindSwitch(browserSwitch, browserLocked, switchesEditable) { checked ->
             setBrowserPoliciesLocked(checked)
         }
         bindSwitch(
             dnsLockSwitch,
             dnsLocked,
-            isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            switchesEditable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         ) { checked ->
             setPrivateDnsSettingLocked(checked)
         }
-        bindSwitch(unknownSourcesSwitch, unknownBlocked, isOwner) { checked ->
+        bindSwitch(unknownSourcesSwitch, unknownBlocked, switchesEditable) { checked ->
             setUnknownSourcesBlocked(checked)
         }
 
-        setButtonEnabled(setDnsButton, isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-        dnsHostInput.isEnabled = isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        setButtonEnabled(
+            setDnsButton,
+            switchesEditable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        )
+        dnsHostInput.isEnabled = switchesEditable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
         // Refresh Target Apps card
         packagesContainer.removeAllViews()
@@ -375,7 +412,139 @@ class MainActivity : Activity() {
             packagesContainer.addView(row, itemMargins(bottomDp = bottomGap))
         }
 
-        updateUnlockUi(isOwner)
+        updateTimerUi(isOwner)
+    }
+
+    private fun updateTimerUi(isOwner: Boolean) {
+        val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
+        val endAt = prefs.getLong(keyLockEndAt, 0L)
+        val daysSet = prefs.getLong(keyLockDays, 0L)
+
+        if (!isOwner) {
+            lockStatusText.text = "Activate Device Owner first to use Focus Lock."
+            customDaysInput.isEnabled = false
+            setButtonEnabled(startLockButton, false)
+            setButtonEnabled(unlockProtectionsButton, false)
+            setButtonEnabled(removeDeviceOwnerButton, false)
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        if (endAt > now) {
+            val remaining = endAt - now
+            val totalMinutes = TimeUnit.MILLISECONDS.toMinutes(remaining)
+            val days = totalMinutes / (60 * 24)
+            val hours = (totalMinutes % (60 * 24)) / 60
+            val mins = totalMinutes % 60
+            lockStatusText.text =
+                "Focus Lock active (${daysSet}d): ${days}d ${hours}h ${mins}m remaining.\nAll protections are locked until the timer finishes."
+            customDaysInput.isEnabled = false
+            setButtonEnabled(startLockButton, false)
+            setButtonEnabled(unlockProtectionsButton, false)
+            setButtonEnabled(removeDeviceOwnerButton, false)
+        } else {
+            lockStatusText.text = if (endAt > 0L) {
+                "Focus Lock finished (${daysSet}d)! You can now unlock protections or start a new timer."
+            } else {
+                "No timer running. Enter days (e.g. 7, 14) and tap Start Focus Lock to lock all protections."
+            }
+            customDaysInput.isEnabled = true
+            setButtonEnabled(startLockButton, true)
+            setButtonEnabled(unlockProtectionsButton, true)
+            setButtonEnabled(removeDeviceOwnerButton, true)
+        }
+    }
+
+    private fun startCustomFocusLock() {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+
+        val days = customDaysInput.text.toString().trim().toLongOrNull()
+        if (days == null || days <= 0L || days > 3650L) {
+            Toast.makeText(this, "Enter valid days (1 to 3650)", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // Turn on all protections and lock them until timer ends
+        for ((pkg, _) in targetPackages) {
+            if (isPackageInstalled(pkg)) {
+                dpm.setUninstallBlocked(admin, pkg, true)
+                dpm.setApplicationHidden(admin, pkg, true)
+            }
+        }
+        val browserBundle = Bundle().apply {
+            putInt("IncognitoModeAvailability", 1)
+            putBoolean("BrowserGuestModeEnabled", false)
+            putBoolean("ForceGoogleSafeSearch", true)
+            putInt("ForceYouTubeRestrict", 2)
+            putString("DnsOverHttpsMode", "off")
+            putString(
+                "URLBlocklist",
+                "[\"youtube.com\",\"m.youtube.com\",\"youtu.be\",\"youtube-nocookie.com\"]"
+            )
+        }
+        for (pkg in browserPackages) {
+            if (isPackageInstalled(pkg)) {
+                dpm.setApplicationRestrictions(admin, pkg, browserBundle)
+            }
+        }
+        dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        }
+
+        val endAt = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days)
+        getSharedPreferences(prefsName, MODE_PRIVATE)
+            .edit()
+            .putLong(keyLockEndAt, endAt)
+            .putLong(keyLockDays, days)
+            .apply()
+
+        Toast.makeText(this, "Focus Lock started for $days day(s)", Toast.LENGTH_SHORT).show()
+        refreshUi()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun unlockAllProtections(removeOwner: Boolean) {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+
+        if (isTimerActive()) {
+            Toast.makeText(this, "Cannot unlock while Focus Lock timer is active", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        for ((pkg, _) in targetPackages) {
+            if (isPackageInstalled(pkg)) {
+                dpm.setApplicationHidden(admin, pkg, false)
+                dpm.setUninstallBlocked(admin, pkg, false)
+            }
+        }
+        for (pkg in browserPackages) {
+            if (isPackageInstalled(pkg)) {
+                dpm.setApplicationRestrictions(admin, pkg, Bundle())
+            }
+        }
+        dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        }
+        getSharedPreferences(prefsName, MODE_PRIVATE)
+            .edit()
+            .remove(keyLockEndAt)
+            .remove(keyLockDays)
+            .apply()
+
+        if (removeOwner) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                dpm.setGlobalPrivateDnsModeOpportunistic(admin)
+            }
+            dpm.clearDeviceOwnerApp(packageName)
+            Toast.makeText(this, "Device Owner removed! You can uninstall FocusGuard now.", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "All protections unlocked (Device Owner kept).", Toast.LENGTH_SHORT).show()
+        }
+        refreshUi()
     }
 
     private fun bindSwitch(
@@ -487,94 +656,6 @@ class MainActivity : Activity() {
         } else {
             dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
         }
-        refreshUi()
-    }
-
-    private fun updateUnlockUi(isOwner: Boolean) {
-        val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
-        val requestedAt = prefs.getLong(keyUnlockRequestedAt, 0L)
-        val durationDays = prefs.getLong(keyUnlockDurationDays, defaultCooldownDays)
-        val cooldownMillis = TimeUnit.DAYS.toMillis(durationDays)
-
-        if (!isOwner) {
-            unlockStatusText.text = "Only active when Device Owner is enabled."
-            setButtonEnabled(requestSixMonthButton, false)
-            setButtonEnabled(requestOneYearButton, false)
-            setButtonEnabled(completeUnlockButton, false)
-            return
-        }
-
-        if (requestedAt == 0L) {
-            unlockStatusText.text =
-                "Inactive. Protection stays permanent unless you start a 6-month (180d) or 1-year (365d) unlock timer."
-            setButtonEnabled(requestSixMonthButton, true)
-            setButtonEnabled(requestOneYearButton, true)
-            setButtonEnabled(completeUnlockButton, false)
-        } else {
-            val elapsed = System.currentTimeMillis() - requestedAt
-            val remaining = cooldownMillis - elapsed
-            if (remaining > 0) {
-                val hours = TimeUnit.MILLISECONDS.toHours(remaining)
-                val days = hours / 24
-                val remHours = hours % 24
-                unlockStatusText.text =
-                    "Timer active (${durationDays}d): ${days}d ${remHours}h remaining before unlock is allowed."
-                setButtonEnabled(requestSixMonthButton, false)
-                setButtonEnabled(requestOneYearButton, false)
-                setButtonEnabled(completeUnlockButton, false)
-            } else {
-                unlockStatusText.text =
-                    "Timer finished (${durationDays}d). You may now remove Device Owner."
-                setButtonEnabled(requestSixMonthButton, false)
-                setButtonEnabled(requestOneYearButton, false)
-                setButtonEnabled(completeUnlockButton, true)
-            }
-        }
-    }
-
-    private fun requestUnlock(days: Long) {
-        getSharedPreferences(prefsName, MODE_PRIVATE)
-            .edit()
-            .putLong(keyUnlockRequestedAt, System.currentTimeMillis())
-            .putLong(keyUnlockDurationDays, days)
-            .apply()
-        Toast.makeText(this, "${days}-day unlock timer started", Toast.LENGTH_SHORT).show()
-        refreshUi()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun completeUnlock() {
-        val admin = FocusAdminReceiver.getComponentName(this)
-        if (!dpm.isDeviceOwnerApp(packageName)) return
-
-        val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
-        val requestedAt = prefs.getLong(keyUnlockRequestedAt, 0L)
-        val durationDays = prefs.getLong(keyUnlockDurationDays, defaultCooldownDays)
-        val cooldownMillis = TimeUnit.DAYS.toMillis(durationDays)
-        if (requestedAt == 0L || System.currentTimeMillis() - requestedAt < cooldownMillis) {
-            Toast.makeText(this, "Unlock timer not complete", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        for ((pkg, _) in targetPackages) {
-            if (isPackageInstalled(pkg)) {
-                dpm.setApplicationHidden(admin, pkg, false)
-                dpm.setUninstallBlocked(admin, pkg, false)
-            }
-        }
-        for (pkg in browserPackages) {
-            if (isPackageInstalled(pkg)) {
-                dpm.setApplicationRestrictions(admin, pkg, Bundle())
-            }
-        }
-        dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
-            dpm.setGlobalPrivateDnsModeOpportunistic(admin)
-        }
-        dpm.clearDeviceOwnerApp(packageName)
-        prefs.edit().remove(keyUnlockRequestedAt).remove(keyUnlockDurationDays).apply()
-        Toast.makeText(this, "Device Owner cleared and all restrictions unlocked", Toast.LENGTH_LONG).show()
         refreshUi()
     }
 
