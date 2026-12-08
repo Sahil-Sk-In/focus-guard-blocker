@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.util.concurrent.TimeUnit
@@ -30,8 +31,11 @@ class MainActivity : Activity() {
         "com.garena.game.ffi" to "Free Fire India"
     )
 
-    private val chromePackage = "com.android.chrome"
-    private val defaultFamilyDns = "family.adguard-dns.com"
+    private val browserPackages = listOf(
+        "com.android.chrome",
+        "com.brave.browser"
+    )
+    private val defaultFamilyDns = "family.cloudflare-dns.com"
 
     private val prefsName = "focus_guard_prefs"
     private val keyUnlockRequestedAt = "unlock_requested_at"
@@ -41,16 +45,20 @@ class MainActivity : Activity() {
     private lateinit var dpm: DevicePolicyManager
     private lateinit var statusBadge: TextView
     private lateinit var statusDetailText: TextView
-    private lateinit var packagesContainer: LinearLayout
-    private lateinit var webGuardStatusText: TextView
-    private lateinit var dnsHostInput: EditText
-    private lateinit var unlockStatusText: TextView
 
-    private lateinit var lockAllButton: Button
-    private lateinit var applyChromePolicyButton: Button
-    private lateinit var lockDnsButton: Button
-    private lateinit var lockDnsSettingsOnlyButton: Button
-    private lateinit var toggleUnknownSourcesButton: Button
+    private lateinit var appsSwitch: Switch
+    private lateinit var appsSubText: TextView
+    private lateinit var browserSwitch: Switch
+    private lateinit var browserSubText: TextView
+    private lateinit var dnsLockSwitch: Switch
+    private lateinit var dnsSubText: TextView
+    private lateinit var unknownSourcesSwitch: Switch
+
+    private lateinit var dnsHostInput: EditText
+    private lateinit var setDnsButton: Button
+    private lateinit var packagesContainer: LinearLayout
+
+    private lateinit var unlockStatusText: TextView
     private lateinit var requestSixMonthButton: Button
     private lateinit var requestOneYearButton: Button
     private lateinit var completeUnlockButton: Button
@@ -65,15 +73,15 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(24))
         }
 
-        // 1. Header & Device Owner Status Card
+        // 1. Header Card
         val headerCard = makeCard()
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(this).apply {
-            text = "FocusGuard Controller"
-            textSize = 20f
+            text = "FocusGuard"
+            textSize = 21f
             setTextColor(Color.parseColor("#0F172A"))
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -87,104 +95,99 @@ class MainActivity : Activity() {
         headerRow.addView(statusBadge)
 
         statusDetailText = TextView(this).apply {
-            textSize = 13.5f
-            setTextColor(Color.parseColor("#334155"))
+            textSize = 13f
+            setTextColor(Color.parseColor("#475569"))
             setLineSpacing(dp(2).toFloat(), 1.15f)
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         }
         headerCard.addView(headerRow)
         headerCard.addView(statusDetailText)
         root.addView(headerCard, cardMargins())
 
-        // 2. Protected Apps Card
+        // 2. Protection Toggles Card
+        val togglesCard = makeCard()
+        togglesCard.addView(makeSectionTitle("Protections"))
+
+        val appsRow = makeToggleRow(
+            title = "Lock & Hide Target Apps",
+            subtitle = "Hides & blocks uninstall for Instagram, YouTube & Free Fire"
+        )
+        appsSwitch = appsRow.first
+        appsSubText = appsRow.second
+        togglesCard.addView(appsRow.third, itemMargins())
+
+        val browserRow = makeToggleRow(
+            title = "Browser Safe Mode (Chrome & Brave)",
+            subtitle = "Blocks YouTube, forces SafeSearch, disables Incognito & DoH bypass"
+        )
+        browserSwitch = browserRow.first
+        browserSubText = browserRow.second
+        togglesCard.addView(browserRow.third, itemMargins())
+
+        val dnsRow = makeToggleRow(
+            title = "Lock Private DNS Setting",
+            subtitle = "Prevents changing Private DNS in Android Settings"
+        )
+        dnsLockSwitch = dnsRow.first
+        dnsSubText = dnsRow.second
+        togglesCard.addView(dnsRow.third, itemMargins())
+
+        val unknownRow = makeToggleRow(
+            title = "Block Unknown Sources",
+            subtitle = "Blocks installing APKs outside Google Play Store"
+        )
+        unknownSourcesSwitch = unknownRow.first
+        togglesCard.addView(unknownRow.third, itemMargins(bottomDp = 12))
+
+        // Compact optional DNS setter row
+        val dnsSetterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dnsHostInput = EditText(this).apply {
+            setText(defaultFamilyDns)
+            hint = "family.cloudflare-dns.com"
+            textSize = 13f
+            setTextColor(Color.parseColor("#0F172A"))
+            setSingleLine(true)
+            background = makeRoundedBox("#F8FAFC", "#CBD5E1", 8)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, dp(8), 0)
+            }
+        }
+        setDnsButton = makeStyledButton(
+            label = "Set DNS",
+            bgColor = "#0284C7",
+            textColor = "#FFFFFF"
+        ) { applyPrivateDnsHost() }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+        }
+        dnsSetterRow.addView(dnsHostInput)
+        dnsSetterRow.addView(setDnsButton)
+        togglesCard.addView(dnsSetterRow)
+
+        root.addView(togglesCard, cardMargins())
+
+        // 3. Protected Apps Status Card
         val packagesCard = makeCard()
-        packagesCard.addView(makeSectionTitle("Protected Apps (Stubs & YouTube)"))
+        packagesCard.addView(makeSectionTitle("Target Apps Status"))
         packagesContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
         packagesCard.addView(packagesContainer)
         root.addView(packagesCard, cardMargins())
 
-        // 3. Web, Chrome & NSFW DNS Filter Card
-        val webCard = makeCard()
-        webCard.addView(makeSectionTitle("YouTube Web & NSFW Filter"))
-
-        webGuardStatusText = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#334155"))
-            setLineSpacing(dp(2).toFloat(), 1.15f)
-            background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-
-        dnsHostInput = EditText(this).apply {
-            setText(defaultFamilyDns)
-            hint = "Private DNS Host (e.g. family.adguard-dns.com)"
-            textSize = 13.5f
-            setTextColor(Color.parseColor("#0F172A"))
-            setSingleLine(true)
-            background = makeRoundedBox("#FFFFFF", "#CBD5E1", 10)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
-
-        applyChromePolicyButton = makeStyledButton(
-            label = "Lock Chrome (Block YouTube + SafeSearch + No Incognito)",
-            bgColor = "#4F46E5",
-            textColor = "#FFFFFF"
-        ) { applyChromePolicies() }
-
-        lockDnsButton = makeStyledButton(
-            label = "Lock Private DNS (NSFW & Adult Filter)",
-            bgColor = "#0284C7",
-            textColor = "#FFFFFF"
-        ) { lockPrivateDns() }
-
-        lockDnsSettingsOnlyButton = makeStyledButton(
-            label = "Lock Current Private DNS Setting (If Already Set)",
-            bgColor = "#0369A1",
-            textColor = "#FFFFFF"
-        ) { lockPrivateDnsSettingsOnly() }
-
-        webCard.addView(webGuardStatusText, buttonMargins())
-        webCard.addView(dnsHostInput, buttonMargins())
-        webCard.addView(applyChromePolicyButton, buttonMargins())
-        webCard.addView(lockDnsButton, buttonMargins())
-        webCard.addView(lockDnsSettingsOnlyButton, buttonMargins(bottomDp = 0))
-        root.addView(webCard, cardMargins())
-
-        // 4. Controls Card
-        val controlsCard = makeCard()
-        controlsCard.addView(makeSectionTitle("App & Install Controls"))
-
-        lockAllButton = makeStyledButton(
-            label = "Lock & Hide Target Apps (Stubs + YouTube)",
-            bgColor = "#2563EB",
-            textColor = "#FFFFFF"
-        ) { lockAndHideTargets() }
-
-        toggleUnknownSourcesButton = makeStyledButton(
-            label = "Block Unknown Sources",
-            bgColor = "#0F172A",
-            textColor = "#FFFFFF"
-        ) { toggleUnknownSources() }
-
-        val refreshButton = makeStyledButton(
-            label = "Refresh Status",
-            bgColor = "#E2E8F0",
-            textColor = "#0F172A"
-        ) { refreshUi() }
-
-        controlsCard.addView(lockAllButton, buttonMargins())
-        controlsCard.addView(toggleUnknownSourcesButton, buttonMargins())
-        controlsCard.addView(refreshButton, buttonMargins(bottomDp = 0))
-        root.addView(controlsCard, cardMargins())
-
-        // 5. Emergency Unlock Timer Card
+        // 4. Emergency Unlock Timer Card
         val unlockCard = makeCard(borderColor = "#FCA5A5", bgColor = "#FFFBFB")
-        unlockCard.addView(makeSectionTitle("Emergency Unlock Timer", color = "#991B1B"))
+        unlockCard.addView(makeSectionTitle("Unlock Timer", color = "#991B1B"))
 
         unlockStatusText = TextView(this).apply {
-            textSize = 13.5f
+            textSize = 13f
             setTextColor(Color.parseColor("#334155"))
             setLineSpacing(dp(2).toFloat(), 1.15f)
             background = makeRoundedBox("#FEF2F2", "#FECACA", 10)
@@ -209,10 +212,10 @@ class MainActivity : Activity() {
             textColor = "#FFFFFF"
         ) { completeUnlock() }
 
-        unlockCard.addView(unlockStatusText, buttonMargins())
-        unlockCard.addView(requestSixMonthButton, buttonMargins())
-        unlockCard.addView(requestOneYearButton, buttonMargins())
-        unlockCard.addView(completeUnlockButton, buttonMargins(bottomDp = 0))
+        unlockCard.addView(unlockStatusText, itemMargins())
+        unlockCard.addView(requestSixMonthButton, itemMargins())
+        unlockCard.addView(requestOneYearButton, itemMargins())
+        unlockCard.addView(completeUnlockButton, itemMargins(bottomDp = 0))
         root.addView(unlockCard, cardMargins(bottomDp = 0))
 
         val scroll = ScrollView(this).apply {
@@ -254,117 +257,237 @@ class MainActivity : Activity() {
             statusBadge.text = "ACTIVE"
             statusBadge.setTextColor(Color.parseColor("#166534"))
             statusBadge.background = makeRoundedBox("#DCFCE7", "#86EFAC", 20)
-            statusDetailText.text =
-                "Device Owner is active. Settings and ADB uninstall are blocked."
+            statusDetailText.text = "Device Owner active • Uninstall via Settings & ADB is blocked."
         } else {
-            statusBadge.text = "NOT ACTIVE"
+            statusBadge.text = "INACTIVE"
             statusBadge.setTextColor(Color.parseColor("#991B1B"))
             statusBadge.background = makeRoundedBox("#FEE2E2", "#FCA5A5", 20)
             statusDetailText.text =
-                "Setup steps:\n" +
-                    "1. Install all stub APKs.\n" +
-                    "2. Temporarily remove all Google/device accounts.\n" +
-                    "3. Run in ADB or Shizuku shell:\n" +
-                    "dpm set-device-owner $packageName/.FocusAdminReceiver\n" +
-                    "4. Re-add accounts and enable protections below."
+                "Run in ADB or Shizuku shell (after removing all accounts):\n" +
+                    "dpm set-device-owner $packageName/.FocusAdminReceiver"
         }
 
+        // Compute current states
+        var installedCount = 0
+        var hiddenCount = 0
+        for ((pkg, _) in targetPackages) {
+            if (isPackageInstalled(pkg)) {
+                installedCount++
+                if (isOwner && dpm.isApplicationHidden(admin, pkg)) {
+                    hiddenCount++
+                }
+            }
+        }
+        val allAppsLocked = isOwner && installedCount > 0 && hiddenCount == installedCount
+        appsSubText.text = if (installedCount == 0) {
+            "No target apps installed"
+        } else {
+            "$hiddenCount of $installedCount installed target app(s) locked & hidden"
+        }
+
+        val browserLocked = isOwner && browserPackages.any { pkg ->
+            isPackageInstalled(pkg) && dpm.getApplicationRestrictions(admin, pkg)
+                .getBoolean("ForceGoogleSafeSearch", false)
+        }
+
+        val restrictions = if (isOwner) dpm.getUserRestrictions(admin) else null
+        val dnsLocked = isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            (restrictions?.getBoolean(UserManager.DISALLOW_CONFIG_PRIVATE_DNS, false) == true)
+        val currentDns = if (isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            dpm.getGlobalPrivateDnsHost(admin) ?: "Set in Settings / Auto"
+        } else {
+            "Android 10+ required"
+        }
+        dnsSubText.text = "Current: $currentDns"
+
+        val unknownBlocked = isOwner &&
+            (restrictions?.getBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, false) == true)
+
+        // Bind switches without triggering listeners
+        bindSwitch(appsSwitch, allAppsLocked, isOwner) { checked ->
+            setTargetAppsLocked(checked)
+        }
+        bindSwitch(browserSwitch, browserLocked, isOwner) { checked ->
+            setBrowserPoliciesLocked(checked)
+        }
+        bindSwitch(
+            dnsLockSwitch,
+            dnsLocked,
+            isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        ) { checked ->
+            setPrivateDnsSettingLocked(checked)
+        }
+        bindSwitch(unknownSourcesSwitch, unknownBlocked, isOwner) { checked ->
+            setUnknownSourcesBlocked(checked)
+        }
+
+        setButtonEnabled(setDnsButton, isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        dnsHostInput.isEnabled = isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
+        // Refresh Target Apps card
         packagesContainer.removeAllViews()
         for ((index, entry) in targetPackages.withIndex()) {
             val (pkg, label) = entry
             val installed = isPackageInstalled(pkg)
-            val statusLine: String
-            val boxBg: String
-            val boxBorder: String
-            val badgeColor: String
+            val pillText: String
+            val pillBg: String
+            val pillTextColor: String
 
             if (!installed) {
-                statusLine = "Not installed"
-                boxBg = "#F8FAFC"
-                boxBorder = "#E2E8F0"
-                badgeColor = "#64748B"
-            } else if (isOwner) {
-                val blocked = dpm.isUninstallBlocked(admin, pkg)
-                val hidden = dpm.isApplicationHidden(admin, pkg)
-                statusLine = "Installed • UninstallBlocked: $blocked • Hidden: $hidden"
-                if (hidden) {
-                    boxBg = "#F0FDF4"
-                    boxBorder = "#BBF7D0"
-                    badgeColor = "#166534"
-                } else {
-                    boxBg = "#FFFBEB"
-                    boxBorder = "#FDE68A"
-                    badgeColor = "#92400E"
-                }
+                pillText = "Not Installed"
+                pillBg = "#F1F5F9"
+                pillTextColor = "#64748B"
+            } else if (isOwner && dpm.isApplicationHidden(admin, pkg)) {
+                pillText = "Locked & Hidden"
+                pillBg = "#DCFCE7"
+                pillTextColor = "#166534"
             } else {
-                statusLine = "Installed (waiting for Device Owner)"
-                boxBg = "#EFF6FF"
-                boxBorder = "#BFDBFE"
-                badgeColor = "#1E40AF"
+                pillText = "Unlocked"
+                pillBg = "#FEF3C7"
+                pillTextColor = "#92400E"
             }
 
-            val rowBox = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = makeRoundedBox(boxBg, boxBorder, 10)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
-            val appNameView = TextView(this).apply {
-                text = "$label ($pkg)"
-                textSize = 13.5f
+            val nameView = TextView(this).apply {
+                text = label
+                textSize = 14f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.parseColor("#0F172A"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val appStateView = TextView(this).apply {
-                text = statusLine
-                textSize = 12.5f
-                setTextColor(Color.parseColor(badgeColor))
-                setPadding(0, dp(3), 0, 0)
+            val pillView = TextView(this).apply {
+                text = pillText
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(pillTextColor))
+                background = makeRoundedBox(pillBg, pillBg, 14)
+                setPadding(dp(9), dp(3), dp(9), dp(3))
             }
-            rowBox.addView(appNameView)
-            rowBox.addView(appStateView)
+            row.addView(nameView)
+            row.addView(pillView)
 
             val bottomGap = if (index == targetPackages.lastIndex) 0 else 8
-            packagesContainer.addView(rowBox, buttonMargins(bottomDp = bottomGap))
-        }
-
-        setButtonEnabled(lockAllButton, isOwner)
-        setButtonEnabled(applyChromePolicyButton, isOwner)
-        setButtonEnabled(lockDnsButton, isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-        setButtonEnabled(lockDnsSettingsOnlyButton, isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-        setButtonEnabled(toggleUnknownSourcesButton, isOwner)
-
-        if (isOwner) {
-            val restrictions = dpm.getUserRestrictions(admin)
-            val unknownBlocked =
-                restrictions.getBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, false)
-            toggleUnknownSourcesButton.text = if (unknownBlocked) {
-                "Allow Unknown Sources (Currently Blocked)"
-            } else {
-                "Block Unknown Sources (Sideloading)"
-            }
-
-            val chromeBundle = dpm.getApplicationRestrictions(admin, chromePackage)
-            val chromeLocked = chromeBundle.getBoolean("ForceGoogleSafeSearch", false)
-            val dnsLocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                restrictions.getBoolean(UserManager.DISALLOW_CONFIG_PRIVATE_DNS, false)
-            } else {
-                false
-            }
-            val currentDns = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                dpm.getGlobalPrivateDnsHost(admin) ?: "Auto / Not Set"
-            } else {
-                "Requires Android 10+"
-            }
-            webGuardStatusText.text =
-                "Chrome Policy: ${if (chromeLocked) "LOCKED (SafeSearch + No Incognito + No YouTube)" else "Not applied"}\n" +
-                    "Private DNS: $currentDns (${if (dnsLocked) "LOCKED" else "Unlocked"})"
-        } else {
-            toggleUnknownSourcesButton.text = "Block Unknown Sources (Requires Device Owner)"
-            webGuardStatusText.text =
-                "Requires Device Owner to enforce Chrome policies and lock Private DNS."
+            packagesContainer.addView(row, itemMargins(bottomDp = bottomGap))
         }
 
         updateUnlockUi(isOwner)
+    }
+
+    private fun bindSwitch(
+        sw: Switch,
+        checked: Boolean,
+        enabled: Boolean,
+        onToggle: (Boolean) -> Unit
+    ) {
+        sw.setOnCheckedChangeListener(null)
+        sw.isChecked = checked
+        sw.isEnabled = enabled
+        sw.setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
+    }
+
+    private fun setTargetAppsLocked(lock: Boolean) {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        for ((pkg, _) in targetPackages) {
+            if (isPackageInstalled(pkg)) {
+                dpm.setUninstallBlocked(admin, pkg, lock)
+                dpm.setApplicationHidden(admin, pkg, lock)
+            }
+        }
+        Toast.makeText(
+            this,
+            if (lock) "Target apps locked & hidden" else "Target apps unlocked",
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshUi()
+    }
+
+    private fun setBrowserPoliciesLocked(lock: Boolean) {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+
+        val restrictions = if (lock) {
+            Bundle().apply {
+                putInt("IncognitoModeAvailability", 1)
+                putBoolean("BrowserGuestModeEnabled", false)
+                putBoolean("ForceGoogleSafeSearch", true)
+                putInt("ForceYouTubeRestrict", 2)
+                putString("DnsOverHttpsMode", "off")
+                putString(
+                    "URLBlocklist",
+                    "[\"youtube.com\",\"m.youtube.com\",\"youtu.be\",\"youtube-nocookie.com\"]"
+                )
+            }
+        } else {
+            Bundle()
+        }
+
+        for (pkg in browserPackages) {
+            if (isPackageInstalled(pkg)) {
+                dpm.setApplicationRestrictions(admin, pkg, restrictions)
+            }
+        }
+        Toast.makeText(
+            this,
+            if (lock) "Chrome & Brave policies locked" else "Browser policies cleared",
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshUi()
+    }
+
+    private fun setPrivateDnsSettingLocked(lock: Boolean) {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+
+        if (lock) {
+            dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        } else {
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        }
+        Toast.makeText(
+            this,
+            if (lock) "Private DNS setting locked" else "Private DNS setting unlocked",
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshUi()
+    }
+
+    private fun applyPrivateDnsHost() {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+
+        val host = dnsHostInput.text.toString().trim().ifEmpty { defaultFamilyDns }
+        val result = dpm.setGlobalPrivateDnsModeSpecifiedHost(admin, host)
+        if (result == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR) {
+            dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+            Toast.makeText(this, "Private DNS set & locked to $host", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(
+                this,
+                "Device rejected direct DNS probe (code $result). Set in Settings then toggle 'Lock Private DNS Setting'.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        refreshUi()
+    }
+
+    private fun setUnknownSourcesBlocked(block: Boolean) {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+
+        if (block) {
+            dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+        } else {
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+        }
+        refreshUi()
     }
 
     private fun updateUnlockUi(isOwner: Boolean) {
@@ -395,106 +518,18 @@ class MainActivity : Activity() {
                 val days = hours / 24
                 val remHours = hours % 24
                 unlockStatusText.text =
-                    "Unlock timer active (${durationDays}d): ${days}d ${remHours}h remaining before unlock is allowed."
+                    "Timer active (${durationDays}d): ${days}d ${remHours}h remaining before unlock is allowed."
                 setButtonEnabled(requestSixMonthButton, false)
                 setButtonEnabled(requestOneYearButton, false)
                 setButtonEnabled(completeUnlockButton, false)
             } else {
                 unlockStatusText.text =
-                    "Unlock timer finished (${durationDays}d). You may now remove Device Owner and unlock everything."
+                    "Timer finished (${durationDays}d). You may now remove Device Owner."
                 setButtonEnabled(requestSixMonthButton, false)
                 setButtonEnabled(requestOneYearButton, false)
                 setButtonEnabled(completeUnlockButton, true)
             }
         }
-    }
-
-    private fun lockAndHideTargets() {
-        val admin = FocusAdminReceiver.getComponentName(this)
-        if (!dpm.isDeviceOwnerApp(packageName)) return
-
-        var count = 0
-        for ((pkg, _) in targetPackages) {
-            if (isPackageInstalled(pkg)) {
-                dpm.setUninstallBlocked(admin, pkg, true)
-                dpm.setApplicationHidden(admin, pkg, true)
-                count++
-            }
-        }
-        Toast.makeText(this, "Locked & hid $count app(s)", Toast.LENGTH_SHORT).show()
-        refreshUi()
-    }
-
-    private fun applyChromePolicies() {
-        val admin = FocusAdminReceiver.getComponentName(this)
-        if (!dpm.isDeviceOwnerApp(packageName)) return
-
-        val restrictions = Bundle().apply {
-            putInt("IncognitoModeAvailability", 1)
-            putBoolean("BrowserGuestModeEnabled", false)
-            putBoolean("ForceGoogleSafeSearch", true)
-            putInt("ForceYouTubeRestrict", 2)
-            putString(
-                "URLBlocklist",
-                "[\"youtube.com\",\"m.youtube.com\",\"youtu.be\",\"youtube-nocookie.com\"]"
-            )
-        }
-        dpm.setApplicationRestrictions(admin, chromePackage, restrictions)
-        Toast.makeText(this, "Chrome policies applied", Toast.LENGTH_SHORT).show()
-        refreshUi()
-    }
-
-    private fun lockPrivateDns() {
-        val admin = FocusAdminReceiver.getComponentName(this)
-        if (!dpm.isDeviceOwnerApp(packageName)) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            Toast.makeText(this, "Private DNS lock requires Android 10+", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val host = dnsHostInput.text.toString().trim().ifEmpty { defaultFamilyDns }
-        val result = dpm.setGlobalPrivateDnsModeSpecifiedHost(admin, host)
-        if (result == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR) {
-            dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
-            Toast.makeText(this, "Private DNS locked to $host", Toast.LENGTH_SHORT).show()
-        } else {
-            val reason = when (result) {
-                DevicePolicyManager.PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING ->
-                    "Host unreachable (check internet or try family.cloudflare-dns.com)"
-                DevicePolicyManager.PRIVATE_DNS_SET_ERROR_FAILURE_SETTING ->
-                    "System rejected DNS host"
-                else -> "Error code $result"
-            }
-            Toast.makeText(this, "Private DNS failed: $reason", Toast.LENGTH_LONG).show()
-        }
-        refreshUi()
-    }
-
-    private fun lockPrivateDnsSettingsOnly() {
-        val admin = FocusAdminReceiver.getComponentName(this)
-        if (!dpm.isDeviceOwnerApp(packageName)) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            Toast.makeText(this, "Private DNS lock requires Android 10+", Toast.LENGTH_SHORT).show()
-            return
-        }
-        dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
-        Toast.makeText(this, "Private DNS Settings locked (cannot be changed)", Toast.LENGTH_SHORT).show()
-        refreshUi()
-    }
-
-    private fun toggleUnknownSources() {
-        val admin = FocusAdminReceiver.getComponentName(this)
-        if (!dpm.isDeviceOwnerApp(packageName)) return
-
-        val restrictions = dpm.getUserRestrictions(admin)
-        val currentlyBlocked =
-            restrictions.getBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, false)
-        if (currentlyBlocked) {
-            dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
-        } else {
-            dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
-        }
-        refreshUi()
     }
 
     private fun requestUnlock(days: Long) {
@@ -527,7 +562,11 @@ class MainActivity : Activity() {
                 dpm.setUninstallBlocked(admin, pkg, false)
             }
         }
-        dpm.setApplicationRestrictions(admin, chromePackage, Bundle())
+        for (pkg in browserPackages) {
+            if (isPackageInstalled(pkg)) {
+                dpm.setApplicationRestrictions(admin, pkg, Bundle())
+            }
+        }
         dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
@@ -554,6 +593,43 @@ class MainActivity : Activity() {
         } catch (_: PackageManager.NameNotFoundException) {
             false
         }
+    }
+
+    private fun makeToggleRow(
+        title: String,
+        subtitle: String
+    ): Triple<Switch, TextView, LinearLayout> {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, dp(10), 0)
+            }
+        }
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+        }
+        val subView = TextView(this).apply {
+            text = subtitle
+            textSize = 12f
+            setTextColor(Color.parseColor("#64748B"))
+            setPadding(0, dp(2), 0, 0)
+        }
+        textCol.addView(titleView)
+        textCol.addView(subView)
+
+        val sw = Switch(this)
+        row.addView(textCol)
+        row.addView(sw)
+        return Triple(sw, subView, row)
     }
 
     private fun makeCard(
@@ -619,7 +695,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun buttonMargins(bottomDp: Int = 8): LinearLayout.LayoutParams {
+    private fun itemMargins(bottomDp: Int = 8): LinearLayout.LayoutParams {
         return LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
