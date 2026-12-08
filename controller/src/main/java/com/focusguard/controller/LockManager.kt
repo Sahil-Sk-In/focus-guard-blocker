@@ -18,6 +18,7 @@ object LockManager {
         "com.instagram.android" to "Instagram",
         "com.google.android.youtube" to "YouTube",
         "com.ai.venice" to "Venice AI",
+        "com.hhst.litube" to "Litube",
         "com.dts.freefireth" to "Free Fire",
         "com.dts.freefiremax" to "Free Fire MAX",
         "com.garena.game.ffi" to "Free Fire India"

@@ -44,6 +44,11 @@ android {
             applicationId = "com.ai.venice"
             resValue("string", "app_name", "Venice Guard")
         }
+        create("litube") {
+            dimension = "target"
+            applicationId = "com.hhst.litube"
+            resValue("string", "app_name", "Litube Guard")
+        }
     }
 
     signingConfigs {
