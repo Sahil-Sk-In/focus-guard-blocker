@@ -26,7 +26,8 @@ class MainActivity : Activity() {
 
     private val prefsName = "focus_guard_prefs"
     private val keyUnlockRequestedAt = "unlock_requested_at"
-    private val cooldownMillis = TimeUnit.DAYS.toMillis(7)
+    private val keyUnlockDurationDays = "unlock_duration_days"
+    private val defaultCooldownDays = 180L
 
     private lateinit var dpm: DevicePolicyManager
     private lateinit var statusText: TextView
@@ -35,7 +36,8 @@ class MainActivity : Activity() {
 
     private lateinit var lockAllButton: Button
     private lateinit var toggleUnknownSourcesButton: Button
-    private lateinit var requestUnlockButton: Button
+    private lateinit var requestSixMonthButton: Button
+    private lateinit var requestOneYearButton: Button
     private lateinit var completeUnlockButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,9 +80,14 @@ class MainActivity : Activity() {
             setPadding(0, pad, 0, pad / 2)
         }
 
-        requestUnlockButton = Button(this).apply {
-            text = "Request 7-Day Cooldown Unlock"
-            setOnClickListener { requestUnlock() }
+        requestSixMonthButton = Button(this).apply {
+            text = "Start 6-Month Unlock Timer (180 Days)"
+            setOnClickListener { requestUnlock(180L) }
+        }
+
+        requestOneYearButton = Button(this).apply {
+            text = "Start 1-Year Unlock Timer (365 Days)"
+            setOnClickListener { requestUnlock(365L) }
         }
 
         completeUnlockButton = Button(this).apply {
@@ -100,7 +107,8 @@ class MainActivity : Activity() {
         root.addView(toggleUnknownSourcesButton)
         root.addView(refreshButton)
         root.addView(unlockStatusText)
-        root.addView(requestUnlockButton)
+        root.addView(requestSixMonthButton)
+        root.addView(requestOneYearButton)
         root.addView(completeUnlockButton)
 
         val scroll = ScrollView(this).apply { addView(root) }
@@ -163,16 +171,21 @@ class MainActivity : Activity() {
     private fun updateUnlockUi(isOwner: Boolean) {
         val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
         val requestedAt = prefs.getLong(keyUnlockRequestedAt, 0L)
+        val durationDays = prefs.getLong(keyUnlockDurationDays, defaultCooldownDays)
+        val cooldownMillis = TimeUnit.DAYS.toMillis(durationDays)
+
         if (!isOwner) {
             unlockStatusText.text = "Cooldown Unlock: Only applies when Device Owner is active."
-            requestUnlockButton.isEnabled = false
+            requestSixMonthButton.isEnabled = false
+            requestOneYearButton.isEnabled = false
             completeUnlockButton.isEnabled = false
             return
         }
 
         if (requestedAt == 0L) {
-            unlockStatusText.text = "Emergency Unlock: Inactive (7-day cooldown required to remove protection)."
-            requestUnlockButton.isEnabled = true
+            unlockStatusText.text = "Emergency Unlock: Inactive (6-month or 1-year timer required to remove protection)."
+            requestSixMonthButton.isEnabled = true
+            requestOneYearButton.isEnabled = true
             completeUnlockButton.isEnabled = false
         } else {
             val elapsed = System.currentTimeMillis() - requestedAt
@@ -181,12 +194,14 @@ class MainActivity : Activity() {
                 val hours = TimeUnit.MILLISECONDS.toHours(remaining)
                 val days = hours / 24
                 val remHours = hours % 24
-                unlockStatusText.text = "Cooldown active: ${days}d ${remHours}h remaining before unlock is allowed."
-                requestUnlockButton.isEnabled = false
+                unlockStatusText.text = "Unlock timer active (${durationDays}d): ${days}d ${remHours}h remaining before unlock is allowed."
+                requestSixMonthButton.isEnabled = false
+                requestOneYearButton.isEnabled = false
                 completeUnlockButton.isEnabled = false
             } else {
-                unlockStatusText.text = "Cooldown finished. You may now remove Device Owner and unlock stubs."
-                requestUnlockButton.isEnabled = false
+                unlockStatusText.text = "Unlock timer finished (${durationDays}d). You may now remove Device Owner and unlock stubs."
+                requestSixMonthButton.isEnabled = false
+                requestOneYearButton.isEnabled = false
                 completeUnlockButton.isEnabled = true
             }
         }
@@ -222,12 +237,13 @@ class MainActivity : Activity() {
         refreshUi()
     }
 
-    private fun requestUnlock() {
+    private fun requestUnlock(days: Long) {
         getSharedPreferences(prefsName, MODE_PRIVATE)
             .edit()
             .putLong(keyUnlockRequestedAt, System.currentTimeMillis())
+            .putLong(keyUnlockDurationDays, days)
             .apply()
-        Toast.makeText(this, "7-day unlock cooldown started", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "${days}-day unlock timer started", Toast.LENGTH_SHORT).show()
         refreshUi()
     }
 
@@ -238,8 +254,10 @@ class MainActivity : Activity() {
 
         val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
         val requestedAt = prefs.getLong(keyUnlockRequestedAt, 0L)
+        val durationDays = prefs.getLong(keyUnlockDurationDays, defaultCooldownDays)
+        val cooldownMillis = TimeUnit.DAYS.toMillis(durationDays)
         if (requestedAt == 0L || System.currentTimeMillis() - requestedAt < cooldownMillis) {
-            Toast.makeText(this, "Cooldown not complete", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Unlock timer not complete", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -251,7 +269,7 @@ class MainActivity : Activity() {
         }
         dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
         dpm.clearDeviceOwnerApp(packageName)
-        prefs.edit().remove(keyUnlockRequestedAt).apply()
+        prefs.edit().remove(keyUnlockRequestedAt).remove(keyUnlockDurationDays).apply()
         Toast.makeText(this, "Device Owner cleared and stubs unlocked", Toast.LENGTH_LONG).show()
         refreshUi()
     }

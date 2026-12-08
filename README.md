@@ -3,7 +3,7 @@
 Blocks installation of **Instagram**, **Free Fire**, and **Free Fire MAX** by combining:
 1. **Package Name Conflict Stubs** (`com.instagram.android`, `com.dts.freefireth`, `com.dts.freefiremax`, `com.garena.game.ffi`) with `versionCode = 2147483647` and your own signing key, so Play Store and third-party APKs fail with signature/package conflict.
 2. **Device Owner Controller** (`com.focusguard.controller`) without `android:testOnly="true"`, so neither the controller nor the stub packages can be uninstalled from Settings or via `adb uninstall`.
-3. **7-Day Cooldown Unlock** inside the controller app, in case you ever want to remove Device Owner later without factory resetting.
+3. **6-Month / 1-Year Unlock Timer** inside the controller app, in case you ever want to remove Device Owner later without factory resetting.
 
 ## 1. Build via GitHub Actions
 
@@ -34,4 +34,4 @@ Blocks installation of **Instagram**, **Free Fire**, and **Free Fire MAX** by co
    - Tap **Lock & Hide Installed Stubs** (marks all 3 stubs as uninstall-blocked and hidden from the launcher).
    - Optionally tap **Block Unknown Sources (Sideloading)** to prevent installing APKs outside the Play Store.
 
-> **Warning:** Because `testOnly` is disabled, `adb uninstall` and `adb shell dpm remove-active-admin` will fail. To remove protection later, either use the **Request 7-Day Cooldown Unlock** flow inside the app or factory reset the device.
+> **Warning:** Because `testOnly` is disabled, `adb uninstall` and `adb shell dpm remove-active-admin` will fail. To remove protection later, either use the **6-Month (180d) or 1-Year (365d) Unlock Timer** inside the app or factory reset the device.
