@@ -34,6 +34,11 @@ android {
             applicationId = "com.dts.freefiremax"
             resValue("string", "app_name", "Free Fire MAX Guard")
         }
+        create("freefireindia") {
+            dimension = "target"
+            applicationId = "com.garena.game.ffi"
+            resValue("string", "app_name", "Free Fire India Guard")
+        }
     }
 
     signingConfigs {

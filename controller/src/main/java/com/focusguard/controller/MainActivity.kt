@@ -20,7 +20,8 @@ class MainActivity : Activity() {
     private val targetPackages = listOf(
         "com.instagram.android" to "Instagram",
         "com.dts.freefireth" to "Free Fire",
-        "com.dts.freefiremax" to "Free Fire MAX"
+        "com.dts.freefiremax" to "Free Fire MAX",
+        "com.garena.game.ffi" to "Free Fire India"
     )
 
     private val prefsName = "focus_guard_prefs"

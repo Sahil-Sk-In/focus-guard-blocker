@@ -1,7 +1,7 @@
 # FocusGuard Blocker (Stub Conflict + Device Owner)
 
 Blocks installation of **Instagram**, **Free Fire**, and **Free Fire MAX** by combining:
-1. **Package Name Conflict Stubs** (`com.instagram.android`, `com.dts.freefireth`, `com.dts.freefiremax`) with `versionCode = 2147483647` and your own signing key, so Play Store and third-party APKs fail with signature/package conflict.
+1. **Package Name Conflict Stubs** (`com.instagram.android`, `com.dts.freefireth`, `com.dts.freefiremax`, `com.garena.game.ffi`) with `versionCode = 2147483647` and your own signing key, so Play Store and third-party APKs fail with signature/package conflict.
 2. **Device Owner Controller** (`com.focusguard.controller`) without `android:testOnly="true"`, so neither the controller nor the stub packages can be uninstalled from Settings or via `adb uninstall`.
 3. **7-Day Cooldown Unlock** inside the controller app, in case you ever want to remove Device Owner later without factory resetting.
 
