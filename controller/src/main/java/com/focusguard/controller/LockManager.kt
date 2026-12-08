@@ -1,16 +1,16 @@
 package com.focusguard.controller
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.UserManager
-import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 object LockManager {
 
@@ -38,43 +38,27 @@ object LockManager {
     )
 
     private const val PREFS_NAME = "focus_guard_prefs"
-    const val KEY_LOCK_END_AT = "lock_end_at"
-    const val KEY_LOCK_LABEL = "lock_label"
     const val KEY_CUSTOM_SITES = "custom_blocked_sites"
-    const val KEY_NIGHT_ENABLED = "night_schedule_enabled"
-    const val KEY_NIGHT_START_HOUR = "night_start_hour"
-    const val KEY_NIGHT_START_MIN = "night_start_min"
-    const val KEY_NIGHT_END_HOUR = "night_end_hour"
-    const val KEY_NIGHT_END_MIN = "night_end_min"
     const val KEY_REMOVAL_HISTORY = "removal_history"
     const val KEY_APPS_LOCK_ENABLED = "apps_lock_enabled"
+    const val KEY_UNLOCK_READY_AT = "unlock_ready_at"
+    const val KEY_UNLOCK_TYPE = "unlock_type" // "policies" or "owner"
 
-    const val ACTION_NIGHT_START = "com.focusguard.controller.ACTION_NIGHT_START"
-    const val ACTION_NIGHT_END = "com.focusguard.controller.ACTION_NIGHT_END"
+    val COOLDOWN_MS = TimeUnit.DAYS.toMillis(7)
 
     fun prefs(context: Context): SharedPreferences {
         val storageCtx = context.createDeviceProtectedStorageContext()
         return storageCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
-    fun isTimerActive(context: Context): Boolean {
-        val endAt = prefs(context).getLong(KEY_LOCK_END_AT, 0L)
-        return endAt > System.currentTimeMillis()
+    fun isUnlockReady(context: Context): Boolean {
+        val readyAt = prefs(context).getLong(KEY_UNLOCK_READY_AT, 0L)
+        return readyAt > 0L && System.currentTimeMillis() >= readyAt
     }
 
-    fun clearExpiredHardRestrictions(context: Context) {
-        val p = prefs(context)
-        val endAt = p.getLong(KEY_LOCK_END_AT, 0L)
-        if (endAt <= 0L || endAt > System.currentTimeMillis()) return
-
-        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        if (!dpm.isDeviceOwnerApp(context.packageName)) return
-        val admin = FocusAdminReceiver.getComponentName(context)
-        dpm.clearUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
-        dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
-        }
+    fun isUnlockPending(context: Context): Boolean {
+        val readyAt = prefs(context).getLong(KEY_UNLOCK_READY_AT, 0L)
+        return readyAt > 0L && System.currentTimeMillis() < readyAt
     }
 
     fun buildBrowserRestrictions(context: Context): Bundle {
@@ -96,11 +80,24 @@ object LockManager {
         }
     }
 
-    fun applyBrowserPolicies(context: Context, lock: Boolean) {
+    fun applyTargetAppsPolicy(context: Context, enable: Boolean) {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(context.packageName)) return
         val admin = FocusAdminReceiver.getComponentName(context)
-        val bundle = if (lock) buildBrowserRestrictions(context) else Bundle()
+        prefs(context).edit().putBoolean(KEY_APPS_LOCK_ENABLED, enable).apply()
+        for ((pkg, _) in targetPackages) {
+            if (isPackageInstalled(context, pkg)) {
+                dpm.setUninstallBlocked(admin, pkg, enable)
+                dpm.setApplicationHidden(admin, pkg, enable)
+            }
+        }
+    }
+
+    fun applyBrowserPolicies(context: Context, enable: Boolean) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(context.packageName)) return
+        val admin = FocusAdminReceiver.getComponentName(context)
+        val bundle = if (enable) buildBrowserRestrictions(context) else Bundle()
         for (pkg in browserPackages) {
             if (isPackageInstalled(context, pkg)) {
                 dpm.setApplicationRestrictions(admin, pkg, bundle)
@@ -109,71 +106,68 @@ object LockManager {
     }
 
     @Suppress("DEPRECATION")
-    fun activateFocusLock(context: Context, endAt: Long, label: String) {
+    fun applySystemHardening(context: Context, enable: Boolean) {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(context.packageName)) return
         val admin = FocusAdminReceiver.getComponentName(context)
 
-        for ((pkg, _) in targetPackages) {
-            if (isPackageInstalled(context, pkg)) {
-                dpm.setUninstallBlocked(admin, pkg, true)
-                dpm.setApplicationHidden(admin, pkg, true)
+        if (enable) {
+            dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
+            dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                dpm.setAutoTimeEnabled(admin, true)
+            } else {
+                dpm.setAutoTimeRequired(admin, true)
+            }
+        } else {
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
             }
         }
-        applyBrowserPolicies(context, true)
+    }
 
-        dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
-        dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
-        }
+    fun enableAllProtections(context: Context) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(context.packageName)) return
+        val admin = FocusAdminReceiver.getComponentName(context)
+
+        applyTargetAppsPolicy(context, true)
+        applyBrowserPolicies(context, true)
+        applySystemHardening(context, true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            dpm.setAutoTimeEnabled(admin, true)
-        } else {
-            dpm.setAutoTimeRequired(admin, true)
-        }
-
-        prefs(context).edit()
-            .putBoolean(KEY_APPS_LOCK_ENABLED, true)
-            .putLong(KEY_LOCK_END_AT, endAt)
-            .putString(KEY_LOCK_LABEL, label)
-            .apply()
     }
 
     @Suppress("DEPRECATION")
-    fun unlockAllProtections(context: Context, removeOwner: Boolean): Boolean {
+    fun executePendingUnlock(context: Context): Boolean {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(context.packageName)) return false
-        if (isTimerActive(context)) return false
+        if (!isUnlockReady(context)) return false
 
+        val p = prefs(context)
+        val type = p.getString(KEY_UNLOCK_TYPE, "policies") ?: "policies"
         val admin = FocusAdminReceiver.getComponentName(context)
-        for ((pkg, _) in targetPackages) {
-            if (isPackageInstalled(context, pkg)) {
-                dpm.setApplicationHidden(admin, pkg, false)
-                dpm.setUninstallBlocked(admin, pkg, false)
-            }
-        }
+
+        applyTargetAppsPolicy(context, false)
         applyBrowserPolicies(context, false)
+        applySystemHardening(context, false)
         dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
-        dpm.clearUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
-        dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
         }
 
-        prefs(context).edit()
-            .putBoolean(KEY_APPS_LOCK_ENABLED, false)
-            .remove(KEY_LOCK_END_AT)
-            .remove(KEY_LOCK_LABEL)
+        p.edit()
+            .remove(KEY_UNLOCK_READY_AT)
+            .remove(KEY_UNLOCK_TYPE)
             .apply()
 
-        if (removeOwner) {
+        if (type == "owner") {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 dpm.setGlobalPrivateDnsModeOpportunistic(admin)
             }
@@ -182,9 +176,25 @@ object LockManager {
         return true
     }
 
+    fun startUnlockRequest(context: Context, type: String, reason: String) {
+        val actionLabel = if (type == "owner") "Requested Remove Device Owner" else "Requested Policy Unlock"
+        appendReasonLog(context, actionLabel, reason)
+        prefs(context).edit()
+            .putLong(KEY_UNLOCK_READY_AT, System.currentTimeMillis() + COOLDOWN_MS)
+            .putString(KEY_UNLOCK_TYPE, type)
+            .apply()
+    }
+
+    fun cancelUnlockRequest(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_UNLOCK_READY_AT)
+            .remove(KEY_UNLOCK_TYPE)
+            .apply()
+    }
+
     fun appendReasonLog(context: Context, action: String, reason: String) {
-        val fmt = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault())
-        val stamp = fmt.format(java.util.Date())
+        val fmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+        val stamp = fmt.format(Date())
         val entry = "[$stamp] $action\nReason: ${reason.trim()}"
         val existing = prefs(context).getString(KEY_REMOVAL_HISTORY, "") ?: ""
         val updated = if (existing.isBlank()) entry else "$entry\n---\n$existing"
@@ -195,53 +205,6 @@ object LockManager {
         val raw = prefs(context).getString(KEY_REMOVAL_HISTORY, "") ?: ""
         if (raw.isBlank()) return emptyList()
         return raw.split("\n---\n").filter { it.isNotBlank() }
-    }
-
-    fun scheduleNightAlarms(context: Context) {
-        val p = prefs(context)
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-
-        val startIntent = PendingIntent.getBroadcast(
-            context,
-            101,
-            Intent(context, ScheduleReceiver::class.java).setAction(ACTION_NIGHT_START),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val endIntent = PendingIntent.getBroadcast(
-            context,
-            102,
-            Intent(context, ScheduleReceiver::class.java).setAction(ACTION_NIGHT_END),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        alarmManager.cancel(startIntent)
-        alarmManager.cancel(endIntent)
-
-        if (!p.getBoolean(KEY_NIGHT_ENABLED, false)) return
-
-        val startHour = p.getInt(KEY_NIGHT_START_HOUR, 21)
-        val startMin = p.getInt(KEY_NIGHT_START_MIN, 0)
-        val endHour = p.getInt(KEY_NIGHT_END_HOUR, 6)
-        val endMin = p.getInt(KEY_NIGHT_END_MIN, 0)
-
-        val nextStart = nextOccurrence(startHour, startMin)
-        val nextEnd = nextOccurrence(endHour, endMin)
-
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextStart, startIntent)
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextEnd, endIntent)
-    }
-
-    fun nextOccurrence(hour: Int, minute: Int): Long {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        if (cal.timeInMillis <= System.currentTimeMillis()) {
-            cal.add(Calendar.DAY_OF_YEAR, 1)
-        }
-        return cal.timeInMillis
     }
 
     fun isPackageInstalled(context: Context, pkg: String): Boolean {

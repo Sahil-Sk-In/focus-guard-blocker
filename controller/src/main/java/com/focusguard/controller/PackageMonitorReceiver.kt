@@ -19,9 +19,7 @@ class PackageMonitorReceiver : BroadcastReceiver() {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(context.packageName)) return
 
-        val shouldBlock = LockManager.isTimerActive(context) ||
-            LockManager.prefs(context).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false)
-        if (!shouldBlock) return
+        if (!LockManager.prefs(context).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false)) return
 
         val admin = FocusAdminReceiver.getComponentName(context)
         dpm.setApplicationHidden(admin, pkg, true)
