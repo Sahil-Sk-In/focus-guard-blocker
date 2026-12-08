@@ -46,8 +46,7 @@ object LockManager {
     const val KEY_NIGHT_START_MIN = "night_start_min"
     const val KEY_NIGHT_END_HOUR = "night_end_hour"
     const val KEY_NIGHT_END_MIN = "night_end_min"
-    const val KEY_OWNER_REMOVAL_READY_AT = "owner_removal_ready_at"
-    val OWNER_REMOVAL_COOLDOWN_MS = java.util.concurrent.TimeUnit.DAYS.toMillis(7)
+    const val KEY_REMOVAL_HISTORY = "removal_history"
 
     const val ACTION_NIGHT_START = "com.focusguard.controller.ACTION_NIGHT_START"
     const val ACTION_NIGHT_END = "com.focusguard.controller.ACTION_NIGHT_END"
@@ -173,17 +172,27 @@ object LockManager {
             .apply()
 
         if (removeOwner) {
-            val readyAt = prefs(context).getLong(KEY_OWNER_REMOVAL_READY_AT, 0L)
-            if (readyAt == 0L || System.currentTimeMillis() < readyAt) {
-                return false
-            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 dpm.setGlobalPrivateDnsModeOpportunistic(admin)
             }
-            prefs(context).edit().remove(KEY_OWNER_REMOVAL_READY_AT).apply()
             dpm.clearDeviceOwnerApp(context.packageName)
         }
         return true
+    }
+
+    fun appendReasonLog(context: Context, action: String, reason: String) {
+        val fmt = java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault())
+        val stamp = fmt.format(java.util.Date())
+        val entry = "[$stamp] $action\nReason: ${reason.trim()}"
+        val existing = prefs(context).getString(KEY_REMOVAL_HISTORY, "") ?: ""
+        val updated = if (existing.isBlank()) entry else "$entry\n---\n$existing"
+        prefs(context).edit().putString(KEY_REMOVAL_HISTORY, updated).apply()
+    }
+
+    fun getReasonLogs(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_REMOVAL_HISTORY, "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\n---\n").filter { it.isNotBlank() }
     }
 
     fun scheduleNightAlarms(context: Context) {
