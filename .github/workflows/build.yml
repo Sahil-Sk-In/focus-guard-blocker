@@ -58,6 +58,7 @@ jobs:
           cp stub/build/outputs/apk/freefire/release/*.apk dist/stub-freefire.apk
           cp stub/build/outputs/apk/freefiremax/release/*.apk dist/stub-freefiremax.apk
           cp stub/build/outputs/apk/freefireindia/release/*.apk dist/stub-freefireindia.apk
+          cp stub/build/outputs/apk/venice/release/*.apk dist/stub-venice.apk
           ls -lh dist/
 
       - name: Upload APK Artifacts

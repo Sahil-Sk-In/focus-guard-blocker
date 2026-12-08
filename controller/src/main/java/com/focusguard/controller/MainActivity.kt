@@ -1,6 +1,7 @@
 package com.focusguard.controller
 
 import android.app.Activity
+import android.app.TimePickerDialog
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -12,14 +13,21 @@ import android.os.Bundle
 import android.os.UserManager
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.WindowInsets
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
@@ -27,6 +35,7 @@ class MainActivity : Activity() {
     private val targetPackages = listOf(
         "com.instagram.android" to "Instagram",
         "com.google.android.youtube" to "YouTube",
+        "com.ai.venice" to "Venice AI",
         "com.dts.freefireth" to "Free Fire",
         "com.dts.freefiremax" to "Free Fire MAX",
         "com.garena.game.ffi" to "Free Fire India"
@@ -40,7 +49,7 @@ class MainActivity : Activity() {
 
     private val prefsName = "focus_guard_prefs"
     private val keyLockEndAt = "lock_end_at"
-    private val keyLockDays = "lock_days"
+    private val keyLockLabel = "lock_label"
 
     private lateinit var dpm: DevicePolicyManager
     private lateinit var statusBadge: TextView
@@ -55,11 +64,17 @@ class MainActivity : Activity() {
 
     private lateinit var dnsHostInput: EditText
     private lateinit var setDnsButton: Button
+
+    private lateinit var toggleAppsListButton: Button
+    private lateinit var packagesCard: LinearLayout
     private lateinit var packagesContainer: LinearLayout
+    private var showAppsStatus = false
 
     private lateinit var lockStatusText: TextView
-    private lateinit var customDaysInput: EditText
+    private lateinit var customDurationInput: EditText
+    private lateinit var unitSpinner: Spinner
     private lateinit var startLockButton: Button
+    private lateinit var lockUntilTimeButton: Button
     private lateinit var unlockProtectionsButton: Button
     private lateinit var removeDeviceOwnerButton: Button
 
@@ -104,9 +119,9 @@ class MainActivity : Activity() {
         headerCard.addView(statusDetailText)
         root.addView(headerCard, cardMargins())
 
-        // 2. Focus Lock Timer Card (Custom Days: 7, 14, etc.)
+        // 2. Focus Lock Timer Card (Minutes / Hours / Days + Lock Until Time)
         val timerCard = makeCard(borderColor = "#93C5FD", bgColor = "#F8FAFF")
-        timerCard.addView(makeSectionTitle("Focus Lock Timer (Custom Days)", color = "#1E3A8A"))
+        timerCard.addView(makeSectionTitle("Focus Lock Timer", color = "#1E3A8A"))
 
         lockStatusText = TextView(this).apply {
             textSize = 13f
@@ -116,36 +131,55 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
 
-        val daysRow = LinearLayout(this).apply {
+        val durationRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        customDaysInput = EditText(this).apply {
+        customDurationInput = EditText(this).apply {
             setText("7")
-            hint = "Days (e.g. 7, 14)"
+            hint = "Amount"
             inputType = InputType.TYPE_CLASS_NUMBER
             textSize = 14f
             setTextColor(Color.parseColor("#0F172A"))
             setSingleLine(true)
             background = makeRoundedBox("#FFFFFF", "#CBD5E1", 8)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(0, 0, dp(8), 0)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f).apply {
+                setMargins(0, 0, dp(6), 0)
+            }
+        }
+        unitSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Minutes", "Hours", "Days")
+            )
+            setSelection(2) // Default: Days
+            background = makeRoundedBox("#FFFFFF", "#CBD5E1", 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
+                setMargins(0, 0, dp(6), 0)
             }
         }
         startLockButton = makeStyledButton(
-            label = "Start Focus Lock",
+            label = "Lock",
             bgColor = "#2563EB",
             textColor = "#FFFFFF"
-        ) { startCustomFocusLock() }.apply {
+        ) { startDurationFocusLock() }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            setPadding(dp(16), dp(11), dp(16), dp(11))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
         }
-        daysRow.addView(customDaysInput)
-        daysRow.addView(startLockButton)
+        durationRow.addView(customDurationInput)
+        durationRow.addView(unitSpinner)
+        durationRow.addView(startLockButton)
+
+        lockUntilTimeButton = makeStyledButton(
+            label = "Lock Until Specific Time (e.g. 6:00 AM)",
+            bgColor = "#1D4ED8",
+            textColor = "#FFFFFF"
+        ) { openTimePickerLock() }
 
         unlockProtectionsButton = makeStyledButton(
             label = "Unlock All Protections (Keep App)",
@@ -160,7 +194,8 @@ class MainActivity : Activity() {
         ) { unlockAllProtections(removeOwner = true) }
 
         timerCard.addView(lockStatusText, itemMargins())
-        timerCard.addView(daysRow, itemMargins())
+        timerCard.addView(durationRow, itemMargins())
+        timerCard.addView(lockUntilTimeButton, itemMargins())
         timerCard.addView(unlockProtectionsButton, itemMargins())
         timerCard.addView(removeDeviceOwnerButton, itemMargins(bottomDp = 0))
         root.addView(timerCard, cardMargins())
@@ -171,7 +206,7 @@ class MainActivity : Activity() {
 
         val appsRow = makeToggleRow(
             title = "Lock & Hide Target Apps",
-            subtitle = "Hides & blocks uninstall for Instagram, YouTube & Free Fire"
+            subtitle = "Instagram, YouTube, Venice AI & Free Fire"
         )
         appsSwitch = appsRow.first
         appsSubText = appsRow.second
@@ -179,7 +214,7 @@ class MainActivity : Activity() {
 
         val browserRow = makeToggleRow(
             title = "Browser Safe Mode (Chrome & Brave)",
-            subtitle = "Blocks YouTube, forces SafeSearch, disables Incognito & DoH bypass"
+            subtitle = "Blocks YouTube & Venice web, forces SafeSearch, disables Incognito & DoH"
         )
         browserSwitch = browserRow.first
         togglesCard.addView(browserRow.third, itemMargins())
@@ -232,8 +267,25 @@ class MainActivity : Activity() {
 
         root.addView(togglesCard, cardMargins())
 
-        // 4. Target Apps Status Card
-        val packagesCard = makeCard()
+        // 4. Collapsible Target Apps Status Button + Card (hidden by default)
+        toggleAppsListButton = makeStyledButton(
+            label = "Show Target Apps Status (${targetPackages.size})",
+            bgColor = "#E2E8F0",
+            textColor = "#0F172A"
+        ) {
+            showAppsStatus = !showAppsStatus
+            packagesCard.visibility = if (showAppsStatus) View.VISIBLE else View.GONE
+            toggleAppsListButton.text = if (showAppsStatus) {
+                "Hide Target Apps Status"
+            } else {
+                "Show Target Apps Status (${targetPackages.size})"
+            }
+        }
+        root.addView(toggleAppsListButton, cardMargins())
+
+        packagesCard = makeCard().apply {
+            visibility = View.GONE
+        }
         packagesCard.addView(makeSectionTitle("Target Apps Status"))
         packagesContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -288,9 +340,9 @@ class MainActivity : Activity() {
             statusBadge.setTextColor(Color.parseColor("#166534"))
             statusBadge.background = makeRoundedBox("#DCFCE7", "#86EFAC", 20)
             statusDetailText.text = if (timerActive) {
-                "Focus Lock timer is running. Toggles & uninstall are locked until timer ends."
+                "Focus Lock active. Toggles & uninstall are locked until timer ends."
             } else {
-                "Device Owner active. Set a custom days timer above to lock all switches."
+                "Device Owner active. Start a timer below to lock all switches."
             }
         } else {
             statusBadge.text = "INACTIVE"
@@ -301,7 +353,6 @@ class MainActivity : Activity() {
                     "dpm set-device-owner $packageName/.FocusAdminReceiver"
         }
 
-        // Compute current states
         var installedCount = 0
         var hiddenCount = 0
         for ((pkg, _) in targetPackages) {
@@ -361,7 +412,6 @@ class MainActivity : Activity() {
         )
         dnsHostInput.isEnabled = switchesEditable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-        // Refresh Target Apps card
         packagesContainer.removeAllViews()
         for ((index, entry) in targetPackages.withIndex()) {
             val (pkg, label) = entry
@@ -418,12 +468,14 @@ class MainActivity : Activity() {
     private fun updateTimerUi(isOwner: Boolean) {
         val prefs = getSharedPreferences(prefsName, MODE_PRIVATE)
         val endAt = prefs.getLong(keyLockEndAt, 0L)
-        val daysSet = prefs.getLong(keyLockDays, 0L)
+        val label = prefs.getString(keyLockLabel, "") ?: ""
 
         if (!isOwner) {
             lockStatusText.text = "Activate Device Owner first to use Focus Lock."
-            customDaysInput.isEnabled = false
+            customDurationInput.isEnabled = false
+            unitSpinner.isEnabled = false
             setButtonEnabled(startLockButton, false)
+            setButtonEnabled(lockUntilTimeButton, false)
             setButtonEnabled(unlockProtectionsButton, false)
             setButtonEnabled(removeDeviceOwnerButton, false)
             return
@@ -432,57 +484,96 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         if (endAt > now) {
             val remaining = endAt - now
-            val totalMinutes = TimeUnit.MILLISECONDS.toMinutes(remaining)
-            val days = totalMinutes / (60 * 24)
-            val hours = (totalMinutes % (60 * 24)) / 60
-            val mins = totalMinutes % 60
+            val totalSeconds = TimeUnit.MILLISECONDS.toSeconds(remaining)
+            val days = totalSeconds / 86400
+            val hours = (totalSeconds % 86400) / 3600
+            val mins = (totalSeconds % 3600) / 60
+            val secs = totalSeconds % 60
+            val timeStr = when {
+                days > 0 -> "${days}d ${hours}h ${mins}m"
+                hours > 0 -> "${hours}h ${mins}m"
+                else -> "${mins}m ${secs}s"
+            }
+            val endFmt = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(endAt))
             lockStatusText.text =
-                "Focus Lock active (${daysSet}d): ${days}d ${hours}h ${mins}m remaining.\nAll protections are locked until the timer finishes."
-            customDaysInput.isEnabled = false
+                "Locked ($label): $timeStr left\nUnlocks at: $endFmt"
+            customDurationInput.isEnabled = false
+            unitSpinner.isEnabled = false
             setButtonEnabled(startLockButton, false)
+            setButtonEnabled(lockUntilTimeButton, false)
             setButtonEnabled(unlockProtectionsButton, false)
             setButtonEnabled(removeDeviceOwnerButton, false)
         } else {
             lockStatusText.text = if (endAt > 0L) {
-                "Focus Lock finished (${daysSet}d)! You can now unlock protections or start a new timer."
+                "Focus Lock finished ($label)! You can unlock now or start a new lock."
             } else {
-                "No timer running. Enter days (e.g. 7, 14) and tap Start Focus Lock to lock all protections."
+                "No timer running. Pick Minutes / Hours / Days or a specific end time (e.g. 6:00 AM)."
             }
-            customDaysInput.isEnabled = true
+            customDurationInput.isEnabled = true
+            unitSpinner.isEnabled = true
             setButtonEnabled(startLockButton, true)
+            setButtonEnabled(lockUntilTimeButton, true)
             setButtonEnabled(unlockProtectionsButton, true)
             setButtonEnabled(removeDeviceOwnerButton, true)
         }
     }
 
-    private fun startCustomFocusLock() {
-        val admin = FocusAdminReceiver.getComponentName(this)
+    private fun startDurationFocusLock() {
         if (!dpm.isDeviceOwnerApp(packageName)) return
-
-        val days = customDaysInput.text.toString().trim().toLongOrNull()
-        if (days == null || days <= 0L || days > 3650L) {
-            Toast.makeText(this, "Enter valid days (1 to 3650)", Toast.LENGTH_SHORT).show()
+        val amount = customDurationInput.text.toString().trim().toLongOrNull()
+        if (amount == null || amount <= 0L) {
+            Toast.makeText(this, "Enter a valid number greater than 0", Toast.LENGTH_SHORT).show()
             return
         }
 
-        // Turn on all protections and lock them until timer ends
+        val (millis, unitLabel) = when (unitSpinner.selectedItemPosition) {
+            0 -> TimeUnit.MINUTES.toMillis(amount) to "${amount}m"
+            1 -> TimeUnit.HOURS.toMillis(amount) to "${amount}h"
+            else -> TimeUnit.DAYS.toMillis(amount) to "${amount}d"
+        }
+        if (millis > TimeUnit.DAYS.toMillis(3650)) {
+            Toast.makeText(this, "Maximum duration is 3650 days", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        activateFocusLock(System.currentTimeMillis() + millis, unitLabel)
+    }
+
+    private fun openTimePickerLock() {
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        val cal = Calendar.getInstance()
+        TimePickerDialog(
+            this,
+            { _, hourOfDay, minute ->
+                val target = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, hourOfDay)
+                    set(Calendar.MINUTE, minute)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                if (target.timeInMillis <= System.currentTimeMillis()) {
+                    target.add(Calendar.DAY_OF_YEAR, 1)
+                }
+                val fmt = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(target.time)
+                activateFocusLock(target.timeInMillis, "Until $fmt")
+            },
+            6,
+            0,
+            false
+        ).show()
+    }
+
+    private fun activateFocusLock(endAt: Long, label: String) {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+
         for ((pkg, _) in targetPackages) {
             if (isPackageInstalled(pkg)) {
                 dpm.setUninstallBlocked(admin, pkg, true)
                 dpm.setApplicationHidden(admin, pkg, true)
             }
         }
-        val browserBundle = Bundle().apply {
-            putInt("IncognitoModeAvailability", 1)
-            putBoolean("BrowserGuestModeEnabled", false)
-            putBoolean("ForceGoogleSafeSearch", true)
-            putInt("ForceYouTubeRestrict", 2)
-            putString("DnsOverHttpsMode", "off")
-            putString(
-                "URLBlocklist",
-                "[\"youtube.com\",\"m.youtube.com\",\"youtu.be\",\"youtube-nocookie.com\"]"
-            )
-        }
+        val browserBundle = buildBrowserRestrictions()
         for (pkg in browserPackages) {
             if (isPackageInstalled(pkg)) {
                 dpm.setApplicationRestrictions(admin, pkg, browserBundle)
@@ -493,14 +584,13 @@ class MainActivity : Activity() {
             dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
         }
 
-        val endAt = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days)
         getSharedPreferences(prefsName, MODE_PRIVATE)
             .edit()
             .putLong(keyLockEndAt, endAt)
-            .putLong(keyLockDays, days)
+            .putString(keyLockLabel, label)
             .apply()
 
-        Toast.makeText(this, "Focus Lock started for $days day(s)", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Focus Lock started ($label)", Toast.LENGTH_SHORT).show()
         refreshUi()
     }
 
@@ -532,7 +622,7 @@ class MainActivity : Activity() {
         getSharedPreferences(prefsName, MODE_PRIVATE)
             .edit()
             .remove(keyLockEndAt)
-            .remove(keyLockDays)
+            .remove(keyLockLabel)
             .apply()
 
         if (removeOwner) {
@@ -580,22 +670,7 @@ class MainActivity : Activity() {
         val admin = FocusAdminReceiver.getComponentName(this)
         if (!dpm.isDeviceOwnerApp(packageName)) return
 
-        val restrictions = if (lock) {
-            Bundle().apply {
-                putInt("IncognitoModeAvailability", 1)
-                putBoolean("BrowserGuestModeEnabled", false)
-                putBoolean("ForceGoogleSafeSearch", true)
-                putInt("ForceYouTubeRestrict", 2)
-                putString("DnsOverHttpsMode", "off")
-                putString(
-                    "URLBlocklist",
-                    "[\"youtube.com\",\"m.youtube.com\",\"youtu.be\",\"youtube-nocookie.com\"]"
-                )
-            }
-        } else {
-            Bundle()
-        }
-
+        val restrictions = if (lock) buildBrowserRestrictions() else Bundle()
         for (pkg in browserPackages) {
             if (isPackageInstalled(pkg)) {
                 dpm.setApplicationRestrictions(admin, pkg, restrictions)
@@ -607,6 +682,20 @@ class MainActivity : Activity() {
             Toast.LENGTH_SHORT
         ).show()
         refreshUi()
+    }
+
+    private fun buildBrowserRestrictions(): Bundle {
+        return Bundle().apply {
+            putInt("IncognitoModeAvailability", 1)
+            putBoolean("BrowserGuestModeEnabled", false)
+            putBoolean("ForceGoogleSafeSearch", true)
+            putInt("ForceYouTubeRestrict", 2)
+            putString("DnsOverHttpsMode", "off")
+            putString(
+                "URLBlocklist",
+                "[\"youtube.com\",\"m.youtube.com\",\"youtu.be\",\"youtube-nocookie.com\",\"venice.ai\",\"app.venice.ai\"]"
+            )
+        }
     }
 
     private fun setPrivateDnsSettingLocked(lock: Boolean) {

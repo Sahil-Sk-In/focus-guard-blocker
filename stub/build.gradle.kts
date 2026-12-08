@@ -39,6 +39,11 @@ android {
             applicationId = "com.garena.game.ffi"
             resValue("string", "app_name", "Free Fire India Guard")
         }
+        create("venice") {
+            dimension = "target"
+            applicationId = "com.ai.venice"
+            resValue("string", "app_name", "Venice Guard")
+        }
     }
 
     signingConfigs {
