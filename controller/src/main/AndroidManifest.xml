@@ -12,7 +12,6 @@
         <package android:name="com.dts.freefiremax" />
         <package android:name="com.garena.game.ffi" />
         <package android:name="com.ai.venice" />
-        <package android:name="com.hhst.litube" />
         <package android:name="com.android.chrome" />
         <package android:name="com.brave.browser" />
     </queries>
