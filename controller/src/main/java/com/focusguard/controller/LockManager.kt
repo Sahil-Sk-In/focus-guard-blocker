@@ -46,6 +46,8 @@ object LockManager {
     const val KEY_NIGHT_START_MIN = "night_start_min"
     const val KEY_NIGHT_END_HOUR = "night_end_hour"
     const val KEY_NIGHT_END_MIN = "night_end_min"
+    const val KEY_OWNER_REMOVAL_READY_AT = "owner_removal_ready_at"
+    val OWNER_REMOVAL_COOLDOWN_MS = java.util.concurrent.TimeUnit.DAYS.toMillis(7)
 
     const val ACTION_NIGHT_START = "com.focusguard.controller.ACTION_NIGHT_START"
     const val ACTION_NIGHT_END = "com.focusguard.controller.ACTION_NIGHT_END"
@@ -171,9 +173,14 @@ object LockManager {
             .apply()
 
         if (removeOwner) {
+            val readyAt = prefs(context).getLong(KEY_OWNER_REMOVAL_READY_AT, 0L)
+            if (readyAt == 0L || System.currentTimeMillis() < readyAt) {
+                return false
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 dpm.setGlobalPrivateDnsModeOpportunistic(admin)
             }
+            prefs(context).edit().remove(KEY_OWNER_REMOVAL_READY_AT).apply()
             dpm.clearDeviceOwnerApp(context.packageName)
         }
         return true

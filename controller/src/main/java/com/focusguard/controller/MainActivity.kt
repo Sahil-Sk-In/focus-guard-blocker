@@ -65,7 +65,9 @@ class MainActivity : Activity() {
     private lateinit var startLockButton: Button
     private lateinit var lockUntilTimeButton: Button
     private lateinit var unlockProtectionsButton: Button
-    private lateinit var removeDeviceOwnerButton: Button
+    private lateinit var requestRemoveOwnerButton: Button
+    private lateinit var confirmRemoveOwnerButton: Button
+    private lateinit var cancelRemoveOwnerButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -176,17 +178,31 @@ class MainActivity : Activity() {
             textColor = "#FFFFFF"
         ) { handleUnlock(removeOwner = false) }
 
-        removeDeviceOwnerButton = makeStyledButton(
-            label = "Remove Device Owner (Allow Uninstall)",
+        requestRemoveOwnerButton = makeStyledButton(
+            label = "Request Remove Device Owner (7-Day Cooldown)",
+            bgColor = "#B91C1C",
+            textColor = "#FFFFFF"
+        ) { requestOwnerRemoval() }
+
+        confirmRemoveOwnerButton = makeStyledButton(
+            label = "Confirm Remove Device Owner",
             bgColor = "#DC2626",
             textColor = "#FFFFFF"
         ) { handleUnlock(removeOwner = true) }
+
+        cancelRemoveOwnerButton = makeStyledButton(
+            label = "Cancel Removal Request",
+            bgColor = "#E2E8F0",
+            textColor = "#0F172A"
+        ) { cancelOwnerRemoval() }
 
         timerCard.addView(lockStatusText, itemMargins())
         timerCard.addView(durationRow, itemMargins())
         timerCard.addView(lockUntilTimeButton, itemMargins())
         timerCard.addView(unlockProtectionsButton, itemMargins())
-        timerCard.addView(removeDeviceOwnerButton, itemMargins(bottomDp = 0))
+        timerCard.addView(requestRemoveOwnerButton, itemMargins())
+        timerCard.addView(confirmRemoveOwnerButton, itemMargins())
+        timerCard.addView(cancelRemoveOwnerButton, itemMargins(bottomDp = 0))
         root.addView(timerCard, cardMargins())
 
         // 3. Daily Auto-Night Schedule Card
@@ -563,12 +579,15 @@ class MainActivity : Activity() {
             setButtonEnabled(startLockButton, false)
             setButtonEnabled(lockUntilTimeButton, false)
             setButtonEnabled(unlockProtectionsButton, false)
-            setButtonEnabled(removeDeviceOwnerButton, false)
+            requestRemoveOwnerButton.visibility = View.GONE
+            confirmRemoveOwnerButton.visibility = View.GONE
+            cancelRemoveOwnerButton.visibility = View.GONE
             return
         }
 
         val now = System.currentTimeMillis()
-        if (endAt > now) {
+        val timerActive = endAt > now
+        if (timerActive) {
             val remaining = endAt - now
             val totalSeconds = TimeUnit.MILLISECONDS.toSeconds(remaining)
             val days = totalSeconds / 86400
@@ -587,7 +606,6 @@ class MainActivity : Activity() {
             setButtonEnabled(startLockButton, false)
             setButtonEnabled(lockUntilTimeButton, false)
             setButtonEnabled(unlockProtectionsButton, false)
-            setButtonEnabled(removeDeviceOwnerButton, false)
         } else {
             lockStatusText.text = if (endAt > 0L) {
                 "Focus Lock finished ($label)! You can unlock now or start a new lock."
@@ -599,7 +617,32 @@ class MainActivity : Activity() {
             setButtonEnabled(startLockButton, true)
             setButtonEnabled(lockUntilTimeButton, true)
             setButtonEnabled(unlockProtectionsButton, true)
-            setButtonEnabled(removeDeviceOwnerButton, true)
+        }
+
+        // Device Owner removal always requires its own 7-day cooldown
+        val removalReadyAt = prefs.getLong(LockManager.KEY_OWNER_REMOVAL_READY_AT, 0L)
+        if (removalReadyAt == 0L) {
+            requestRemoveOwnerButton.visibility = View.VISIBLE
+            setButtonEnabled(requestRemoveOwnerButton, !timerActive)
+            confirmRemoveOwnerButton.visibility = View.GONE
+            cancelRemoveOwnerButton.visibility = View.GONE
+        } else if (now < removalReadyAt) {
+            val remHours = TimeUnit.MILLISECONDS.toHours(removalReadyAt - now)
+            val d = remHours / 24
+            val h = remHours % 24
+            requestRemoveOwnerButton.visibility = View.GONE
+            confirmRemoveOwnerButton.visibility = View.VISIBLE
+            confirmRemoveOwnerButton.text = "Confirm Remove Device Owner (${d}d ${h}h left)"
+            setButtonEnabled(confirmRemoveOwnerButton, false)
+            cancelRemoveOwnerButton.visibility = View.VISIBLE
+            setButtonEnabled(cancelRemoveOwnerButton, true)
+        } else {
+            requestRemoveOwnerButton.visibility = View.GONE
+            confirmRemoveOwnerButton.visibility = View.VISIBLE
+            confirmRemoveOwnerButton.text = "Confirm Remove Device Owner (Ready)"
+            setButtonEnabled(confirmRemoveOwnerButton, !timerActive)
+            cancelRemoveOwnerButton.visibility = View.VISIBLE
+            setButtonEnabled(cancelRemoveOwnerButton, true)
         }
     }
 
@@ -675,6 +718,23 @@ class MainActivity : Activity() {
             LockManager.applyBrowserPolicies(this, true)
         }
         Toast.makeText(this, "Custom blocklist saved", Toast.LENGTH_SHORT).show()
+        refreshUi()
+    }
+
+    private fun requestOwnerRemoval() {
+        val readyAt = System.currentTimeMillis() + LockManager.OWNER_REMOVAL_COOLDOWN_MS
+        LockManager.prefs(this).edit()
+            .putLong(LockManager.KEY_OWNER_REMOVAL_READY_AT, readyAt)
+            .apply()
+        Toast.makeText(this, "7-day cooldown started before Device Owner can be removed", Toast.LENGTH_LONG).show()
+        refreshUi()
+    }
+
+    private fun cancelOwnerRemoval() {
+        LockManager.prefs(this).edit()
+            .remove(LockManager.KEY_OWNER_REMOVAL_READY_AT)
+            .apply()
+        Toast.makeText(this, "Device Owner removal request cancelled", Toast.LENGTH_SHORT).show()
         refreshUi()
     }
 
