@@ -42,15 +42,14 @@ class MainActivity : Activity() {
     private lateinit var statusDetailText: TextView
 
     // Tab views
-    private lateinit var tabFocusView: LinearLayout
-    private lateinit var tabShieldView: LinearLayout
-    private lateinit var tabAdminView: LinearLayout
-    private lateinit var navFocusBtn: TextView
-    private lateinit var navShieldBtn: TextView
-    private lateinit var navAdminBtn: TextView
-    private var currentTab = 0
+    private lateinit var tabSessionView: LinearLayout
+    private lateinit var tabPoliciesView: LinearLayout
+    private lateinit var tabSystemView: LinearLayout
+    private lateinit var navSessionBtn: TextView
+    private lateinit var navPoliciesBtn: TextView
+    private lateinit var navSystemBtn: TextView
 
-    // Focus tab
+    // Session tab
     private lateinit var lockStatusText: TextView
     private lateinit var customDurationInput: EditText
     private lateinit var unitSpinner: Spinner
@@ -62,19 +61,18 @@ class MainActivity : Activity() {
     private lateinit var nightStartButton: Button
     private lateinit var nightEndButton: Button
 
-    // Shield tab
+    // Policies tab
     private lateinit var appsSwitch: Switch
     private lateinit var appsSubText: TextView
     private lateinit var browserSwitch: Switch
     private lateinit var dnsLockSwitch: Switch
     private lateinit var dnsSubText: TextView
-    private lateinit var unknownSourcesSwitch: Switch
     private lateinit var customSitesInput: EditText
     private lateinit var saveSitesButton: Button
     private lateinit var dnsHostInput: EditText
     private lateinit var setDnsButton: Button
 
-    // Admin & Log tab
+    // System tab
     private lateinit var packagesContainer: LinearLayout
     private lateinit var logsContainer: LinearLayout
     private lateinit var removeDeviceOwnerButton: Button
@@ -88,7 +86,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#F1F5F9"))
         }
 
-        // Top App Bar with Menu
+        // Top App Bar
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -130,18 +128,17 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
 
-        // Scrollable Content Area
         val contentHost = FrameLayout(this).apply {
             setPadding(dp(16), dp(14), dp(16), dp(16))
         }
 
-        tabFocusView = buildFocusTab()
-        tabShieldView = buildShieldTab()
-        tabAdminView = buildAdminTab()
+        tabSessionView = buildSessionTab()
+        tabPoliciesView = buildPoliciesTab()
+        tabSystemView = buildSystemTab()
 
-        contentHost.addView(tabFocusView)
-        contentHost.addView(tabShieldView)
-        contentHost.addView(tabAdminView)
+        contentHost.addView(tabSessionView)
+        contentHost.addView(tabPoliciesView)
+        contentHost.addView(tabSystemView)
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -149,7 +146,6 @@ class MainActivity : Activity() {
             addView(contentHost)
         }
 
-        // Bottom Navigation Bar
         val bottomDivider = View(this).apply {
             setBackgroundColor(Color.parseColor("#E2E8F0"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
@@ -159,12 +155,12 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#FFFFFF"))
             setPadding(dp(8), dp(6), dp(8), dp(8))
         }
-        navFocusBtn = makeNavItem("Focus") { switchTab(0) }
-        navShieldBtn = makeNavItem("Shield") { switchTab(1) }
-        navAdminBtn = makeNavItem("Admin & Log") { switchTab(2) }
-        bottomBar.addView(navFocusBtn)
-        bottomBar.addView(navShieldBtn)
-        bottomBar.addView(navAdminBtn)
+        navSessionBtn = makeNavItem("Session") { switchTab(0) }
+        navPoliciesBtn = makeNavItem("Policies") { switchTab(1) }
+        navSystemBtn = makeNavItem("System") { switchTab(2) }
+        bottomBar.addView(navSessionBtn)
+        bottomBar.addView(navPoliciesBtn)
+        bottomBar.addView(navSystemBtn)
 
         outer.addView(topBar)
         outer.addView(topDivider)
@@ -193,10 +189,9 @@ class MainActivity : Activity() {
         switchTab(0)
     }
 
-    private fun buildFocusTab(): LinearLayout {
+    private fun buildSessionTab(): LinearLayout {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        // Status banner card
         val infoCard = makeCard()
         statusDetailText = TextView(this).apply {
             textSize = 13f
@@ -206,9 +201,8 @@ class MainActivity : Activity() {
         infoCard.addView(statusDetailText)
         col.addView(infoCard, cardMargins())
 
-        // Focus Lock Timer card
         val timerCard = makeCard(borderColor = "#93C5FD", bgColor = "#F8FAFF")
-        timerCard.addView(makeSectionTitle("Focus Lock Timer", color = "#1E3A8A"))
+        timerCard.addView(makeSectionTitle("Focus Session", color = "#1E3A8A"))
 
         lockStatusText = TextView(this).apply {
             textSize = 13f
@@ -224,7 +218,7 @@ class MainActivity : Activity() {
         }
         customDurationInput = EditText(this).apply {
             setText("7")
-            hint = "Amount"
+            hint = "Duration"
             inputType = InputType.TYPE_CLASS_NUMBER
             textSize = 14f
             setTextColor(Color.parseColor("#0F172A"))
@@ -248,7 +242,7 @@ class MainActivity : Activity() {
             }
         }
         startLockButton = makeStyledButton(
-            label = "Lock",
+            label = "Start",
             bgColor = "#2563EB",
             textColor = "#FFFFFF"
         ) { startDurationFocusLock() }.apply {
@@ -263,13 +257,13 @@ class MainActivity : Activity() {
         durationRow.addView(startLockButton)
 
         lockUntilTimeButton = makeStyledButton(
-            label = "Lock Until Specific Time (e.g. 6:00 AM)",
+            label = "Lock Until Time",
             bgColor = "#1D4ED8",
             textColor = "#FFFFFF"
         ) { openTimePickerLock() }
 
         unlockProtectionsButton = makeStyledButton(
-            label = "Unlock All Protections (Keep App)",
+            label = "End Policy Restrictions",
             bgColor = "#0F766E",
             textColor = "#FFFFFF"
         ) { confirmUnlockProtections() }
@@ -280,13 +274,12 @@ class MainActivity : Activity() {
         timerCard.addView(unlockProtectionsButton, itemMargins(bottomDp = 0))
         col.addView(timerCard, cardMargins())
 
-        // Daily Auto-Night Schedule card
         val nightCard = makeCard()
-        nightCard.addView(makeSectionTitle("Daily Auto-Night Schedule"))
+        nightCard.addView(makeSectionTitle("Scheduled Policy"))
 
         val nightRow = makeToggleRow(
-            title = "Auto-Lock Every Night",
-            subtitle = "Locks automatically at start time and unlocks at end time"
+            title = "Daily Schedule",
+            subtitle = "Enforce policies automatically between start and end time"
         )
         nightScheduleSwitch = nightRow.first
         nightSubText = nightRow.second
@@ -321,45 +314,38 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun buildShieldTab(): LinearLayout {
+    private fun buildPoliciesTab(): LinearLayout {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val togglesCard = makeCard()
-        togglesCard.addView(makeSectionTitle("Protection Toggles"))
+        togglesCard.addView(makeSectionTitle("Application & Browser Policies"))
 
         val appsRow = makeToggleRow(
-            title = "Lock & Hide Target Apps",
-            subtitle = "Instagram, YouTube, Venice AI & Free Fire"
+            title = "Restricted Applications",
+            subtitle = "Hide, block uninstall & auto-remove restricted packages"
         )
         appsSwitch = appsRow.first
         appsSubText = appsRow.second
         togglesCard.addView(appsRow.third, itemMargins())
 
         val browserRow = makeToggleRow(
-            title = "Browser Safe Mode (Chrome & Brave)",
-            subtitle = "Blocks YouTube, Venice & custom sites, SafeSearch, No Incognito/DoH"
+            title = "Browser Content Policy",
+            subtitle = "SafeSearch, URL blocklist & disable Incognito/DoH (Chrome & Brave)"
         )
         browserSwitch = browserRow.first
         togglesCard.addView(browserRow.third, itemMargins())
 
         val dnsRow = makeToggleRow(
             title = "Lock Private DNS Setting",
-            subtitle = "Prevents changing Private DNS in Android Settings"
+            subtitle = "Prevent modifying system Private DNS configuration"
         )
         dnsLockSwitch = dnsRow.first
         dnsSubText = dnsRow.second
-        togglesCard.addView(dnsRow.third, itemMargins())
-
-        val unknownRow = makeToggleRow(
-            title = "Block Unknown Sources",
-            subtitle = "Blocks installing APKs outside Google Play Store"
-        )
-        unknownSourcesSwitch = unknownRow.first
-        togglesCard.addView(unknownRow.third, itemMargins(bottomDp = 0))
+        togglesCard.addView(dnsRow.third, itemMargins(bottomDp = 0))
         col.addView(togglesCard, cardMargins())
 
         val customCard = makeCard()
-        customCard.addView(makeSectionTitle("Websites & DNS Host"))
+        customCard.addView(makeSectionTitle("Web Filter & Network DNS"))
 
         val sitesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -367,7 +353,7 @@ class MainActivity : Activity() {
         }
         customSitesInput = EditText(this).apply {
             setText(LockManager.prefs(this@MainActivity).getString(LockManager.KEY_CUSTOM_SITES, "") ?: "")
-            hint = "Extra sites: reddit.com, x.com"
+            hint = "Blocked domains (e.g. reddit.com, x.com)"
             textSize = 13f
             setTextColor(Color.parseColor("#0F172A"))
             setSingleLine(true)
@@ -378,7 +364,7 @@ class MainActivity : Activity() {
             }
         }
         saveSitesButton = makeStyledButton(
-            label = "Save Sites",
+            label = "Apply",
             bgColor = "#4F46E5",
             textColor = "#FFFFFF"
         ) { saveCustomSites() }.apply {
@@ -386,7 +372,7 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            setPadding(dp(14), dp(9), dp(14), dp(9))
         }
         sitesRow.addView(customSitesInput)
         sitesRow.addView(saveSitesButton)
@@ -427,28 +413,25 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun buildAdminTab(): LinearLayout {
+    private fun buildSystemTab(): LinearLayout {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        // Target Apps Status Card
         val packagesCard = makeCard()
-        packagesCard.addView(makeSectionTitle("Target Apps Status"))
+        packagesCard.addView(makeSectionTitle("Managed Applications"))
         packagesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         packagesCard.addView(packagesContainer)
         col.addView(packagesCard, cardMargins())
 
-        // Removal / Unlock Reason Log Card
         val logsCard = makeCard()
-        logsCard.addView(makeSectionTitle("Unlock & Removal Reason Log"))
+        logsCard.addView(makeSectionTitle("Audit Log"))
         logsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         logsCard.addView(logsContainer)
         col.addView(logsCard, cardMargins())
 
-        // Sensitive Zone: Remove Device Owner
         val dangerCard = makeCard(borderColor = "#FCA5A5", bgColor = "#FFFBFB")
-        dangerCard.addView(makeSectionTitle("Sensitive Admin Action", color = "#991B1B"))
+        dangerCard.addView(makeSectionTitle("Device Administration", color = "#991B1B"))
         val dangerNote = TextView(this).apply {
-            text = "Removing Device Owner lets you uninstall FocusGuard. You will be asked to write a reason (saved locally) and wait 10 seconds to prevent impulsive decisions."
+            text = "Removing Device Owner relinquishes administrative control and allows uninstalling FocusGuard. Reason entry and a 10-second verification delay are required."
             textSize = 12.5f
             setTextColor(Color.parseColor("#64748B"))
             setPadding(0, 0, 0, dp(10))
@@ -466,21 +449,20 @@ class MainActivity : Activity() {
     }
 
     private fun switchTab(index: Int) {
-        currentTab = index
-        tabFocusView.visibility = if (index == 0) View.VISIBLE else View.GONE
-        tabShieldView.visibility = if (index == 1) View.VISIBLE else View.GONE
-        tabAdminView.visibility = if (index == 2) View.VISIBLE else View.GONE
+        tabSessionView.visibility = if (index == 0) View.VISIBLE else View.GONE
+        tabPoliciesView.visibility = if (index == 1) View.VISIBLE else View.GONE
+        tabSystemView.visibility = if (index == 2) View.VISIBLE else View.GONE
 
-        styleNavItem(navFocusBtn, index == 0)
-        styleNavItem(navShieldBtn, index == 1)
-        styleNavItem(navAdminBtn, index == 2)
+        styleNavItem(navSessionBtn, index == 0)
+        styleNavItem(navPoliciesBtn, index == 1)
+        styleNavItem(navSystemBtn, index == 2)
     }
 
     private fun openTopMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
-        popup.menu.add(0, 0, 0, "Focus Timer & Schedule")
-        popup.menu.add(0, 1, 1, "Protection Toggles")
-        popup.menu.add(0, 2, 2, "Target Apps & Reason Log")
+        popup.menu.add(0, 0, 0, "Focus Session")
+        popup.menu.add(0, 1, 1, "Policy Controls")
+        popup.menu.add(0, 2, 2, "Managed Apps & Audit Log")
         popup.menu.add(0, 3, 3, "Refresh Status")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -508,20 +490,19 @@ class MainActivity : Activity() {
             statusBadge.setTextColor(Color.parseColor("#166534"))
             statusBadge.background = makeRoundedBox("#DCFCE7", "#86EFAC", 20)
             statusDetailText.text = if (timerActive) {
-                "Hard Lock active: Toggles, Date/Time, Safe Boot & ADB are locked until timer ends."
+                "Session lock active. Policy switches, Date/Time, Safe Boot, and ADB are restricted until completion."
             } else {
-                "Device Owner active. Start a timer or enable Night Schedule below."
+                "Device Owner active. Configure a Focus Session or Scheduled Policy below."
             }
         } else {
             statusBadge.text = "INACTIVE"
             statusBadge.setTextColor(Color.parseColor("#991B1B"))
             statusBadge.background = makeRoundedBox("#FEE2E2", "#FCA5A5", 20)
             statusDetailText.text =
-                "Run in ADB or Shizuku shell (after removing all accounts):\n" +
+                "Device Owner inactive. Provision via ADB or Shizuku shell:\n" +
                     "dpm set-device-owner $packageName/.FocusAdminReceiver"
         }
 
-        // Apps count
         var installedCount = 0
         var hiddenCount = 0
         for ((pkg, _) in LockManager.targetPackages) {
@@ -532,11 +513,13 @@ class MainActivity : Activity() {
                 }
             }
         }
-        val allAppsLocked = isOwner && installedCount > 0 && hiddenCount == installedCount
+        val appsPolicyEnabled = isOwner &&
+            (LockManager.prefs(this).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false) ||
+                (installedCount > 0 && hiddenCount == installedCount))
         appsSubText.text = if (installedCount == 0) {
-            "No target apps installed"
+            "Auto-remove active on new installs • 0 stubs installed"
         } else {
-            "$hiddenCount of $installedCount installed target app(s) locked & hidden"
+            "$hiddenCount of $installedCount managed app(s) restricted"
         }
 
         val browserLocked = isOwner && LockManager.browserPackages.any { pkg ->
@@ -548,19 +531,16 @@ class MainActivity : Activity() {
         val dnsLocked = isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             (restrictions?.getBoolean(UserManager.DISALLOW_CONFIG_PRIVATE_DNS, false) == true)
         val currentDns = if (isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            dpm.getGlobalPrivateDnsHost(admin) ?: "Set in Settings / Auto"
+            dpm.getGlobalPrivateDnsHost(admin) ?: "System Settings / Automatic"
         } else {
-            "Android 10+ required"
+            "Requires Android 10+"
         }
         dnsSubText.text = "Current: $currentDns"
 
-        val unknownBlocked = isOwner &&
-            (restrictions?.getBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, false) == true)
-
         val switchesEditable = isOwner && !timerActive
-        bindSwitch(appsSwitch, allAppsLocked, switchesEditable) { checked ->
+        bindSwitch(appsSwitch, appsPolicyEnabled, switchesEditable) { checked ->
             if (!checked) {
-                confirmToggleOff("Disable App Locks?", "This will unhide and allow uninstalling target apps.") {
+                confirmToggleOff("Disable Application Policy?", "Restricted applications will become visible and new installs will no longer be auto-removed.") {
                     setTargetAppsLocked(false)
                 }
             } else {
@@ -569,13 +549,13 @@ class MainActivity : Activity() {
         }
         bindSwitch(browserSwitch, browserLocked, switchesEditable) { checked ->
             if (!checked) {
-                confirmToggleOff("Disable Browser Safe Mode?", "YouTube, Venice web, and Incognito restrictions will be removed.") {
+                confirmToggleOff("Disable Browser Policy?", "SafeSearch, URL blocklist, and Incognito restrictions will be cleared.") {
                     LockManager.applyBrowserPolicies(this, false)
                     refreshUi()
                 }
             } else {
                 LockManager.applyBrowserPolicies(this, true)
-                Toast.makeText(this, "Chrome & Brave policies locked", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Browser content policy enabled", Toast.LENGTH_SHORT).show()
                 refreshUi()
             }
         }
@@ -585,20 +565,11 @@ class MainActivity : Activity() {
             switchesEditable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         ) { checked ->
             if (!checked) {
-                confirmToggleOff("Unlock Private DNS Setting?", "You will be able to change or disable Private DNS in Settings.") {
+                confirmToggleOff("Unlock Private DNS Setting?", "System Private DNS settings will become editable.") {
                     setPrivateDnsSettingLocked(false)
                 }
             } else {
                 setPrivateDnsSettingLocked(true)
-            }
-        }
-        bindSwitch(unknownSourcesSwitch, unknownBlocked, switchesEditable) { checked ->
-            if (!checked) {
-                confirmToggleOff("Allow Unknown Sources?", "Installing APKs outside Play Store will be allowed.") {
-                    setUnknownSourcesBlocked(false)
-                }
-            } else {
-                setUnknownSourcesBlocked(true)
             }
         }
 
@@ -607,7 +578,7 @@ class MainActivity : Activity() {
         setButtonEnabled(setDnsButton, switchesEditable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         dnsHostInput.isEnabled = switchesEditable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-        // Night schedule UI
+        // Scheduled policy UI
         val p = LockManager.prefs(this)
         val nightEnabled = p.getBoolean(LockManager.KEY_NIGHT_ENABLED, false)
         val sH = p.getInt(LockManager.KEY_NIGHT_START_HOUR, 21)
@@ -617,9 +588,9 @@ class MainActivity : Activity() {
         nightStartButton.text = "Start: ${formatTime(sH, sM)}"
         nightEndButton.text = "End: ${formatTime(eH, eM)}"
         nightSubText.text = if (nightEnabled) {
-            "Active daily: ${formatTime(sH, sM)} → ${formatTime(eH, eM)}"
+            "Daily window: ${formatTime(sH, sM)} – ${formatTime(eH, eM)}"
         } else {
-            "Locks automatically at start time and unlocks at end time"
+            "Enforce policies automatically between start and end time"
         }
         bindSwitch(nightScheduleSwitch, nightEnabled, switchesEditable) { checked ->
             p.edit().putBoolean(LockManager.KEY_NIGHT_ENABLED, checked).apply()
@@ -629,7 +600,7 @@ class MainActivity : Activity() {
         setButtonEnabled(nightStartButton, switchesEditable)
         setButtonEnabled(nightEndButton, switchesEditable)
 
-        // Target Apps status list
+        // Managed apps status list
         packagesContainer.removeAllViews()
         for ((index, entry) in LockManager.targetPackages.withIndex()) {
             val (pkg, label) = entry
@@ -643,11 +614,11 @@ class MainActivity : Activity() {
                 pillBg = "#F1F5F9"
                 pillTextColor = "#64748B"
             } else if (isOwner && dpm.isApplicationHidden(admin, pkg)) {
-                pillText = "Locked & Hidden"
+                pillText = "Restricted"
                 pillBg = "#DCFCE7"
                 pillTextColor = "#166534"
             } else {
-                pillText = "Unlocked"
+                pillText = "Active"
                 pillBg = "#FEF3C7"
                 pillTextColor = "#92400E"
             }
@@ -680,12 +651,12 @@ class MainActivity : Activity() {
             packagesContainer.addView(row, itemMargins(bottomDp = bottomGap))
         }
 
-        // Reason Logs list
+        // Audit log list
         logsContainer.removeAllViews()
         val logs = LockManager.getReasonLogs(this)
         if (logs.isEmpty()) {
             logsContainer.addView(TextView(this).apply {
-                text = "No unlock or removal reasons recorded yet."
+                text = "No administrative events recorded."
                 textSize = 13f
                 setTextColor(Color.parseColor("#64748B"))
             })
@@ -712,7 +683,7 @@ class MainActivity : Activity() {
         val label = prefs.getString(LockManager.KEY_LOCK_LABEL, "") ?: ""
 
         if (!isOwner) {
-            lockStatusText.text = "Activate Device Owner first to use Focus Lock."
+            lockStatusText.text = "Device Owner provisioning required."
             customDurationInput.isEnabled = false
             unitSpinner.isEnabled = false
             setButtonEnabled(startLockButton, false)
@@ -736,7 +707,7 @@ class MainActivity : Activity() {
                 else -> "${mins}m ${secs}s"
             }
             val endFmt = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(endAt))
-            lockStatusText.text = "Locked ($label): $timeStr left\nUnlocks at: $endFmt"
+            lockStatusText.text = "Active ($label) • $timeStr remaining\nEnds: $endFmt"
             customDurationInput.isEnabled = false
             unitSpinner.isEnabled = false
             setButtonEnabled(startLockButton, false)
@@ -745,9 +716,9 @@ class MainActivity : Activity() {
             setButtonEnabled(removeDeviceOwnerButton, false)
         } else {
             lockStatusText.text = if (endAt > 0L) {
-                "Focus Lock finished ($label)! You can unlock now or start a new lock."
+                "Previous session completed ($label)."
             } else {
-                "No timer running. Pick Minutes / Hours / Days or a specific end time (e.g. 6:00 AM)."
+                "No active session. Set a duration or target end time."
             }
             customDurationInput.isEnabled = true
             unitSpinner.isEnabled = true
@@ -762,7 +733,7 @@ class MainActivity : Activity() {
         if (!dpm.isDeviceOwnerApp(packageName)) return
         val amount = customDurationInput.text.toString().trim().toLongOrNull()
         if (amount == null || amount <= 0L) {
-            Toast.makeText(this, "Enter a valid number greater than 0", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Enter a valid duration greater than 0", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -798,11 +769,11 @@ class MainActivity : Activity() {
     private fun confirmStartFocusLock(endAt: Long, label: String) {
         val endFmt = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(endAt))
         AlertDialog.Builder(this)
-            .setTitle("Start Focus Lock ($label)?")
-            .setMessage("All target apps, Chrome/Brave, Private DNS, Date/Time, Safe Boot, and ADB will be locked until $endFmt. You cannot cancel early.")
-            .setPositiveButton("Start Lock") { _, _ ->
+            .setTitle("Confirm Focus Session ($label)")
+            .setMessage("Application, browser, DNS, Date/Time, Safe Boot, and ADB policies will be enforced until $endFmt. Sessions cannot be cancelled early.")
+            .setPositiveButton("Confirm") { _, _ ->
                 LockManager.activateFocusLock(this, endAt, label)
-                Toast.makeText(this, "Focus Lock started ($label)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Focus session started ($label)", Toast.LENGTH_SHORT).show()
                 refreshUi()
             }
             .setNegativeButton("Cancel", null)
@@ -811,7 +782,7 @@ class MainActivity : Activity() {
 
     private fun confirmUnlockProtections() {
         if (LockManager.isTimerActive(this)) {
-            Toast.makeText(this, "Cannot unlock while Focus Lock timer is active", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Cannot modify policies during an active session", Toast.LENGTH_SHORT).show()
             return
         }
         openReasonConfirmationDialog(removeOwner = false)
@@ -820,7 +791,7 @@ class MainActivity : Activity() {
     private fun openReasonConfirmationDialog(removeOwner: Boolean) {
         if (!dpm.isDeviceOwnerApp(packageName)) return
         if (LockManager.isTimerActive(this)) {
-            Toast.makeText(this, "Cannot do this while Focus Lock timer is active", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Action unavailable during an active session", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -831,16 +802,16 @@ class MainActivity : Activity() {
         }
         val prompt = TextView(this).apply {
             text = if (removeOwner) {
-                "Why are you removing Device Owner right now? Write an honest reason (min 15 characters). It will be saved in your local log."
+                "Enter a reason (minimum 15 characters) for removing Device Owner. This entry is recorded in the local Audit Log."
             } else {
-                "Why are you unlocking all protections right now? Write a short reason (min 10 characters) to save in your log."
+                "Enter a reason (minimum 10 characters) for ending policy restrictions. This entry is recorded in the local Audit Log."
             }
             textSize = 13f
             setTextColor(Color.parseColor("#334155"))
             setPadding(0, 0, 0, dp(10))
         }
         val reasonBox = EditText(this).apply {
-            hint = "Write your reason here..."
+            hint = "Enter reason..."
             minLines = 3
             gravity = Gravity.TOP or Gravity.START
             background = makeRoundedBox("#F8FAFC", "#CBD5E1", 8)
@@ -850,10 +821,10 @@ class MainActivity : Activity() {
         container.addView(reasonBox)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle(if (removeOwner) "Remove Device Owner?" else "Unlock All Protections?")
+            .setTitle(if (removeOwner) "Remove Device Owner" else "End Policy Restrictions")
             .setView(container)
             .setPositiveButton(if (removeOwner) "Wait 10s..." else "Confirm", null)
-            .setNegativeButton("Keep Protection", null)
+            .setNegativeButton("Cancel", null)
             .create()
 
         dialog.setOnShowListener {
@@ -873,7 +844,7 @@ class MainActivity : Activity() {
                     override fun onFinish() {
                         countdownDone = true
                         posBtn.isEnabled = true
-                        posBtn.text = "Confirm Remove"
+                        posBtn.text = "Confirm"
                     }
                 }.start()
             }
@@ -884,16 +855,16 @@ class MainActivity : Activity() {
                 if (!countdownDone) return@setOnClickListener
                 val reason = reasonBox.text.toString().trim()
                 if (reason.length < minLen) {
-                    reasonBox.error = "Please write at least $minLen characters"
+                    reasonBox.error = "Minimum $minLen characters required"
                     return@setOnClickListener
                 }
-                val actionLabel = if (removeOwner) "Removed Device Owner" else "Unlocked Protections"
+                val actionLabel = if (removeOwner) "Device Owner Removed" else "Policy Restrictions Ended"
                 LockManager.appendReasonLog(this, actionLabel, reason)
                 val ok = LockManager.unlockAllProtections(this, removeOwner)
                 if (ok) {
                     Toast.makeText(
                         this,
-                        if (removeOwner) "Device Owner removed & reason logged." else "Protections unlocked & reason logged.",
+                        if (removeOwner) "Device Owner removed" else "Policy restrictions ended",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -908,7 +879,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(message)
-            .setPositiveButton("Turn Off") { _, _ -> onConfirm() }
+            .setPositiveButton("Confirm") { _, _ -> onConfirm() }
             .setNegativeButton("Cancel") { _, _ -> refreshUi() }
             .setOnCancelListener { refreshUi() }
             .show()
@@ -945,7 +916,7 @@ class MainActivity : Activity() {
         if (browserSwitch.isChecked) {
             LockManager.applyBrowserPolicies(this, true)
         }
-        Toast.makeText(this, "Custom blocklist saved", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Domain blocklist updated", Toast.LENGTH_SHORT).show()
         refreshUi()
     }
 
@@ -964,6 +935,7 @@ class MainActivity : Activity() {
     private fun setTargetAppsLocked(lock: Boolean) {
         val admin = FocusAdminReceiver.getComponentName(this)
         if (!dpm.isDeviceOwnerApp(packageName)) return
+        LockManager.prefs(this).edit().putBoolean(LockManager.KEY_APPS_LOCK_ENABLED, lock).apply()
         for ((pkg, _) in LockManager.targetPackages) {
             if (LockManager.isPackageInstalled(this, pkg)) {
                 dpm.setUninstallBlocked(admin, pkg, lock)
@@ -972,7 +944,7 @@ class MainActivity : Activity() {
         }
         Toast.makeText(
             this,
-            if (lock) "Target apps locked & hidden" else "Target apps unlocked",
+            if (lock) "Application policy enabled" else "Application policy disabled",
             Toast.LENGTH_SHORT
         ).show()
         refreshUi()
@@ -1005,25 +977,13 @@ class MainActivity : Activity() {
         val result = dpm.setGlobalPrivateDnsModeSpecifiedHost(admin, host)
         if (result == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR) {
             dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
-            Toast.makeText(this, "Private DNS set & locked to $host", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Private DNS locked to $host", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(
                 this,
-                "Device rejected direct DNS probe (code $result). Set in Settings then toggle 'Lock Private DNS Setting'.",
+                "DNS verification failed (code $result). Configure in System Settings, then lock the setting.",
                 Toast.LENGTH_LONG
             ).show()
-        }
-        refreshUi()
-    }
-
-    private fun setUnknownSourcesBlocked(block: Boolean) {
-        val admin = FocusAdminReceiver.getComponentName(this)
-        if (!dpm.isDeviceOwnerApp(packageName)) return
-
-        if (block) {
-            dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
-        } else {
-            dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
         }
         refreshUi()
     }

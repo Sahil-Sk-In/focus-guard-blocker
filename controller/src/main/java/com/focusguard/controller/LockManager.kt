@@ -47,6 +47,7 @@ object LockManager {
     const val KEY_NIGHT_END_HOUR = "night_end_hour"
     const val KEY_NIGHT_END_MIN = "night_end_min"
     const val KEY_REMOVAL_HISTORY = "removal_history"
+    const val KEY_APPS_LOCK_ENABLED = "apps_lock_enabled"
 
     const val ACTION_NIGHT_START = "com.focusguard.controller.ACTION_NIGHT_START"
     const val ACTION_NIGHT_END = "com.focusguard.controller.ACTION_NIGHT_END"
@@ -121,7 +122,6 @@ object LockManager {
         }
         applyBrowserPolicies(context, true)
 
-        dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
         dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
         dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -137,6 +137,7 @@ object LockManager {
         }
 
         prefs(context).edit()
+            .putBoolean(KEY_APPS_LOCK_ENABLED, true)
             .putLong(KEY_LOCK_END_AT, endAt)
             .putString(KEY_LOCK_LABEL, label)
             .apply()
@@ -167,6 +168,7 @@ object LockManager {
         }
 
         prefs(context).edit()
+            .putBoolean(KEY_APPS_LOCK_ENABLED, false)
             .remove(KEY_LOCK_END_AT)
             .remove(KEY_LOCK_LABEL)
             .apply()
