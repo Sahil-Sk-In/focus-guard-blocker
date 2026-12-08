@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private lateinit var lockAllButton: Button
     private lateinit var applyChromePolicyButton: Button
     private lateinit var lockDnsButton: Button
+    private lateinit var lockDnsSettingsOnlyButton: Button
     private lateinit var toggleUnknownSourcesButton: Button
     private lateinit var requestSixMonthButton: Button
     private lateinit var requestOneYearButton: Button
@@ -138,10 +139,17 @@ class MainActivity : Activity() {
             textColor = "#FFFFFF"
         ) { lockPrivateDns() }
 
+        lockDnsSettingsOnlyButton = makeStyledButton(
+            label = "Lock Current Private DNS Setting (If Already Set)",
+            bgColor = "#0369A1",
+            textColor = "#FFFFFF"
+        ) { lockPrivateDnsSettingsOnly() }
+
         webCard.addView(webGuardStatusText, buttonMargins())
         webCard.addView(dnsHostInput, buttonMargins())
         webCard.addView(applyChromePolicyButton, buttonMargins())
-        webCard.addView(lockDnsButton, buttonMargins(bottomDp = 0))
+        webCard.addView(lockDnsButton, buttonMargins())
+        webCard.addView(lockDnsSettingsOnlyButton, buttonMargins(bottomDp = 0))
         root.addView(webCard, cardMargins())
 
         // 4. Controls Card
@@ -322,6 +330,7 @@ class MainActivity : Activity() {
         setButtonEnabled(lockAllButton, isOwner)
         setButtonEnabled(applyChromePolicyButton, isOwner)
         setButtonEnabled(lockDnsButton, isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        setButtonEnabled(lockDnsSettingsOnlyButton, isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
         setButtonEnabled(toggleUnknownSourcesButton, isOwner)
 
         if (isOwner) {
@@ -458,6 +467,18 @@ class MainActivity : Activity() {
             }
             Toast.makeText(this, "Private DNS failed: $reason", Toast.LENGTH_LONG).show()
         }
+        refreshUi()
+    }
+
+    private fun lockPrivateDnsSettingsOnly() {
+        val admin = FocusAdminReceiver.getComponentName(this)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            Toast.makeText(this, "Private DNS lock requires Android 10+", Toast.LENGTH_SHORT).show()
+            return
+        }
+        dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        Toast.makeText(this, "Private DNS Settings locked (cannot be changed)", Toast.LENGTH_SHORT).show()
         refreshUi()
     }
 
