@@ -449,7 +449,14 @@ class MainActivity : Activity() {
             dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
             Toast.makeText(this, "Private DNS locked to $host", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "Failed to set Private DNS (code $result)", Toast.LENGTH_LONG).show()
+            val reason = when (result) {
+                DevicePolicyManager.PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING ->
+                    "Host unreachable (check internet or try family.cloudflare-dns.com)"
+                DevicePolicyManager.PRIVATE_DNS_SET_ERROR_FAILURE_SETTING ->
+                    "System rejected DNS host"
+                else -> "Error code $result"
+            }
+            Toast.makeText(this, "Private DNS failed: $reason", Toast.LENGTH_LONG).show()
         }
         refreshUi()
     }
