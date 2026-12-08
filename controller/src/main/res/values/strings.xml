@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="admin_description">Locks and hides distracting stub packages so they cannot be uninstalled or replaced.</string>
+</resources>

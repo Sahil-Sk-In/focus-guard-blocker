@@ -1,0 +1,62 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "com.focusguard.stub"
+    compileSdk = 35
+
+    defaultConfig {
+        minSdk = 24
+        targetSdk = 35
+        versionCode = 2147483647
+        versionName = "999.0.0"
+    }
+
+    buildFeatures {
+        resValues = true
+    }
+
+    flavorDimensions += "target"
+    productFlavors {
+        create("instagram") {
+            dimension = "target"
+            applicationId = "com.instagram.android"
+            resValue("string", "app_name", "Instagram Guard")
+        }
+        create("freefire") {
+            dimension = "target"
+            applicationId = "com.dts.freefireth"
+            resValue("string", "app_name", "Free Fire Guard")
+        }
+        create("freefiremax") {
+            dimension = "target"
+            applicationId = "com.dts.freefiremax"
+            resValue("string", "app_name", "Free Fire MAX Guard")
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            val releaseSigning = signingConfigs.getByName("release")
+            signingConfig = if (releaseSigning.storeFile != null) {
+                releaseSigning
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+}
