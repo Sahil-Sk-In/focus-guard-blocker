@@ -50,10 +50,6 @@
             </intent-filter>
         </receiver>
 
-        <activity
-            android:name=".AppDetailActivity"
-            android:exported="false" />
-
         <receiver
             android:name=".PackageMonitorReceiver"
             android:exported="true">
