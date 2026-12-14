@@ -57,8 +57,12 @@ class MainActivity : Activity() {
     // Usage tab
     private lateinit var trackerAccessText: TextView
     private lateinit var trackerBatteryText: TextView
+    private lateinit var sevenDayKpiText: TextView
+    private lateinit var sevenDayChart: SevenDayChartView
     private lateinit var totalTimeText: TextView
     private lateinit var usageListContainer: LinearLayout
+    private lateinit var timelineContainer: LinearLayout
+    private var selectedDateKey: String = AppTimeTracker.dateKeyForOffset(0)
     private val uiHandler = Handler(Looper.getMainLooper())
     private val usageTicker = object : Runnable {
         override fun run() {
@@ -429,21 +433,53 @@ class MainActivity : Activity() {
         setupCard.addView(batteryBtn)
         col.addView(setupCard, cardMargins())
 
-        val statsCard = makeCard()
-        statsCard.addView(makeSectionTitle("Today's Foreground Screen Time"))
+        // 7-Day Dashboard & Graph Card
+        val chartCard = makeCard()
+        chartCard.addView(makeSectionTitle("Last 7 Days Dashboard (Tap Bar for Day)"))
 
-        totalTimeText = TextView(this).apply {
-            textSize = 15f
+        sevenDayKpiText = TextView(this).apply {
+            textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#1E3A8A"))
             background = makeRoundedBox("#EFF6FF", "#BFDBFE", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        sevenDayChart = SevenDayChartView(this) { dateKey ->
+            selectedDateKey = dateKey
+            updateUsageTab()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(165)
+            )
+        }
+        chartCard.addView(sevenDayKpiText, itemMargins())
+        chartCard.addView(sevenDayChart)
+        col.addView(chartCard, cardMargins())
+
+        // Selected Day Apps Breakdown Card
+        val statsCard = makeCard()
+        statsCard.addView(makeSectionTitle("App Usage Breakdown"))
+
+        totalTimeText = TextView(this).apply {
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         usageListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         statsCard.addView(totalTimeText, itemMargins())
         statsCard.addView(usageListContainer)
-        col.addView(statsCard, cardMargins(bottomDp = 0))
+        col.addView(statsCard, cardMargins())
+
+        // Session Timeline Card
+        val timelineCard = makeCard()
+        timelineCard.addView(makeSectionTitle("Session Timeline (Exact Times)"))
+        timelineContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        timelineCard.addView(timelineContainer)
+        col.addView(timelineCard, cardMargins(bottomDp = 0))
 
         return col
     }
@@ -621,76 +657,128 @@ class MainActivity : Activity() {
         trackerBatteryText.text = "24/7 Battery Mode: ${if (batteryFree) "UNRESTRICTED" else "OPTIMIZED (Tap below)"}"
         trackerBatteryText.setTextColor(Color.parseColor(if (batteryFree) "#166534" else "#92400E"))
 
-        val items = AppTimeTracker.getTodayUsage(this)
+        val weekSummary = AppTimeTracker.getLast7DaysSummary(this)
+        val weekTotalMs = weekSummary.sumOf { it.totalMs }
+        val dailyAvgMs = weekTotalMs / 7L
+        sevenDayKpiText.text =
+            "7-Day Total: ${AppTimeTracker.formatDuration(weekTotalMs)}  •  Daily Avg: ${AppTimeTracker.formatDuration(dailyAvgMs)}"
+        sevenDayChart.setData(weekSummary, selectedDateKey)
+
+        val selectedLabel = weekSummary.firstOrNull { it.dateKey == selectedDateKey }?.shortLabel ?: selectedDateKey
+        val items = AppTimeTracker.getUsageForDay(this, selectedDateKey)
         val totalMs = items.sumOf { it.second }
-        totalTimeText.text = "Total Foreground Time Today: ${AppTimeTracker.formatDuration(totalMs)}"
+        totalTimeText.text = "$selectedLabel Total: ${AppTimeTracker.formatDuration(totalMs)}"
 
         usageListContainer.removeAllViews()
         if (items.isEmpty()) {
             usageListContainer.addView(TextView(this).apply {
-                text = "No foreground app usage recorded yet today."
+                text = "No foreground app usage recorded for $selectedLabel."
                 textSize = 13f
                 setTextColor(Color.parseColor("#64748B"))
             })
-            return
+        } else {
+            val maxMs = items.first().second.coerceAtLeast(1L)
+            for ((index, entry) in items.withIndex()) {
+                val (pkg, ms) = entry
+                val appName = AppTimeTracker.resolveAppName(this, pkg)
+                val isLive = selectedDateKey == AppTimeTracker.dateKeyForOffset(0) &&
+                    pkg == AppTimeTracker.getActivePackage()
+
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                val topLine = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                topLine.addView(TextView(this).apply {
+                    text = if (isLive) "$appName (Live)" else appName
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#0F172A"))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                topLine.addView(TextView(this).apply {
+                    text = AppTimeTracker.formatDuration(ms)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#1D4ED8"))
+                })
+
+                val pkgLine = TextView(this).apply {
+                    text = pkg
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#64748B"))
+                    setPadding(0, dp(2), 0, dp(6))
+                }
+
+                val pct = ((ms * 100f) / maxMs).coerceIn(3f, 100f)
+                val barBg = FrameLayout(this).apply {
+                    background = makeRoundedBox("#E2E8F0", "#E2E8F0", 4)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6))
+                }
+                val barFill = View(this).apply {
+                    background = makeRoundedBox("#2563EB", "#2563EB", 4)
+                    layoutParams = FrameLayout.LayoutParams(
+                        ((resources.displayMetrics.widthPixels - dp(80)) * (pct / 100f)).toInt().coerceAtLeast(dp(8)),
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+                barBg.addView(barFill)
+
+                row.addView(topLine)
+                row.addView(pkgLine)
+                row.addView(barBg)
+
+                val gap = if (index == items.lastIndex) 0 else 8
+                usageListContainer.addView(row, itemMargins(bottomDp = gap))
+            }
         }
 
-        val maxMs = items.first().second.coerceAtLeast(1L)
-        for ((index, entry) in items.withIndex()) {
-            val (pkg, ms) = entry
-            val appName = AppTimeTracker.resolveAppName(this, pkg)
-            val isLive = pkg == AppTimeTracker.getActivePackage()
-
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-            }
-            val topLine = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            topLine.addView(TextView(this).apply {
-                text = if (isLive) "$appName (Live)" else appName
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#0F172A"))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            topLine.addView(TextView(this).apply {
-                text = AppTimeTracker.formatDuration(ms)
+        // Session timeline for selected day
+        val sessions = AppTimeTracker.getSessionsForDay(this, selectedDateKey)
+        timelineContainer.removeAllViews()
+        if (sessions.isEmpty()) {
+            timelineContainer.addView(TextView(this).apply {
+                text = "No sessions recorded for $selectedLabel."
                 textSize = 13f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#1D4ED8"))
-            })
-
-            val pkgLine = TextView(this).apply {
-                text = pkg
-                textSize = 11f
                 setTextColor(Color.parseColor("#64748B"))
-                setPadding(0, dp(2), 0, dp(6))
+            })
+        } else {
+            for ((index, s) in sessions.take(50).withIndex()) {
+                val itemBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = makeRoundedBox("#F8FAFC", "#E2E8F0", 8)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                }
+                val leftCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                leftCol.addView(TextView(this).apply {
+                    text = s.appName
+                    textSize = 13.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#0F172A"))
+                })
+                leftCol.addView(TextView(this).apply {
+                    text = AppTimeTracker.formatTimeRange(s.startWallMs, s.endWallMs)
+                    textSize = 11.5f
+                    setTextColor(Color.parseColor("#64748B"))
+                })
+                itemBox.addView(leftCol)
+                itemBox.addView(TextView(this).apply {
+                    text = AppTimeTracker.formatDuration(s.durationMs)
+                    textSize = 12.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#0F766E"))
+                })
+                val gap = if (index == minOf(sessions.lastIndex, 49)) 0 else 6
+                timelineContainer.addView(itemBox, itemMargins(bottomDp = gap))
             }
-
-            val pct = ((ms * 100f) / maxMs).coerceIn(3f, 100f)
-            val barBg = FrameLayout(this).apply {
-                background = makeRoundedBox("#E2E8F0", "#E2E8F0", 4)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6))
-            }
-            val barFill = View(this).apply {
-                background = makeRoundedBox("#2563EB", "#2563EB", 4)
-                layoutParams = FrameLayout.LayoutParams(
-                    ((resources.displayMetrics.widthPixels - dp(80)) * (pct / 100f)).toInt().coerceAtLeast(dp(8)),
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-            }
-            barBg.addView(barFill)
-
-            row.addView(topLine)
-            row.addView(pkgLine)
-            row.addView(barBg)
-
-            val gap = if (index == items.lastIndex) 0 else 8
-            usageListContainer.addView(row, itemMargins(bottomDp = gap))
         }
     }
 

@@ -7,19 +7,39 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.inputmethod.InputMethodManager
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+data class UsageSession(
+    val pkg: String,
+    val appName: String,
+    val startWallMs: Long,
+    val endWallMs: Long,
+    val durationMs: Long
+)
+
+data class DaySummary(
+    val dateKey: String,
+    val shortLabel: String,
+    val totalMs: Long
+)
 
 object AppTimeTracker {
 
     private const val PREFS_NAME = "focus_guard_usage"
-    private const val KEY_PREFIX = "day_"
+    private const val KEY_DAY_PREFIX = "day_"
+    private const val KEY_SESSIONS_PREFIX = "sessions_"
+    private const val KEY_LABEL_PREFIX = "label_"
 
     @Volatile
     private var activePkg: String? = null
 
     @Volatile
     private var activeStartElapsedMs: Long = 0L
+
+    @Volatile
+    private var activeStartWallMs: Long = 0L
 
     private var cachedImePackages: Set<String>? = null
     private var cachedLauncherPackages: Set<String>? = null
@@ -28,32 +48,35 @@ object AppTimeTracker {
         context.createDeviceProtectedStorageContext()
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private fun todayKey(): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        return KEY_PREFIX + fmt.format(Date())
+    fun dateKeyForOffset(daysAgo: Int): String {
+        val cal = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -daysAgo)
+        }
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
+
+    private fun todayKey(): String = dateKeyForOffset(0)
 
     @Synchronized
     fun onForegroundPackageChanged(context: Context, newPkg: String?) {
         if (newPkg.isNullOrBlank()) return
-
-        // Ignore keyboards so typing inside an app never interrupts or duplicates its timer
         if (isKeyboardPackage(context, newPkg)) return
 
-        // Pressing Home / Back to Launcher / SystemUI stops tracking immediately
         if (newPkg == "com.android.systemui" || isLauncherPackage(context, newPkg)) {
             flushActiveSessionLocked(context)
             return
         }
 
-        // Same app (e.g. internal activity switch or dialog): do nothing (no duplicate!)
         if (newPkg == activePkg) return
 
-        // Flush previous app before starting new app
         flushActiveSessionLocked(context)
+
+        // Cache label while app is installed so uninstalled apps keep their friendly name
+        cacheAppLabel(context, newPkg)
 
         activePkg = newPkg
         activeStartElapsedMs = SystemClock.elapsedRealtime()
+        activeStartWallMs = System.currentTimeMillis()
     }
 
     @Synchronized
@@ -63,30 +86,49 @@ object AppTimeTracker {
 
     private fun flushActiveSessionLocked(context: Context) {
         val pkg = activePkg ?: return
-        val now = SystemClock.elapsedRealtime()
-        val delta = now - activeStartElapsedMs
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
+        val delta = nowElapsed - activeStartElapsedMs
+        val startWall = activeStartWallMs
+
         activePkg = null
         activeStartElapsedMs = 0L
+        activeStartWallMs = 0L
 
         if (delta < 500L) return
 
         val p = prefs(context)
-        val key = todayKey()
-        val map = parseDayMap(p.getString(key, "") ?: "")
+        val dKey = todayKey()
+        val dayPrefKey = KEY_DAY_PREFIX + dKey
+        val map = parseDayMap(p.getString(dayPrefKey, "") ?: "")
         map[pkg] = (map[pkg] ?: 0L) + delta
-        p.edit().putString(key, serializeDayMap(map)).apply()
+
+        val editor = p.edit().putString(dayPrefKey, serializeDayMap(map))
+
+        if (delta >= 3000L) {
+            val sessPrefKey = KEY_SESSIONS_PREFIX + dKey
+            val existing = p.getString(sessPrefKey, "") ?: ""
+            val line = "$pkg,$startWall,$nowWall,$delta"
+            val updated = if (existing.isBlank()) line else "$line\n$existing"
+            // Keep up to 200 sessions per day
+            val trimmed = updated.lineSequence().take(200).joinToString("\n")
+            editor.putString(sessPrefKey, trimmed)
+        }
+        editor.apply()
     }
 
     @Synchronized
-    fun getTodayUsage(context: Context): List<Pair<String, Long>> {
+    fun getUsageForDay(context: Context, dateKey: String): List<Pair<String, Long>> {
         val p = prefs(context)
-        val map = parseDayMap(p.getString(todayKey(), "") ?: "")
+        val map = parseDayMap(p.getString(KEY_DAY_PREFIX + dateKey, "") ?: "")
 
-        val curPkg = activePkg
-        if (curPkg != null && activeStartElapsedMs > 0L) {
-            val liveDelta = SystemClock.elapsedRealtime() - activeStartElapsedMs
-            if (liveDelta > 0L) {
-                map[curPkg] = (map[curPkg] ?: 0L) + liveDelta
+        if (dateKey == todayKey()) {
+            val curPkg = activePkg
+            if (curPkg != null && activeStartElapsedMs > 0L) {
+                val liveDelta = SystemClock.elapsedRealtime() - activeStartElapsedMs
+                if (liveDelta > 0L) {
+                    map[curPkg] = (map[curPkg] ?: 0L) + liveDelta
+                }
             }
         }
 
@@ -94,6 +136,55 @@ object AppTimeTracker {
             .filter { it.value >= 1000L }
             .sortedByDescending { it.value }
             .map { it.key to it.value }
+    }
+
+    @Synchronized
+    fun getLast7DaysSummary(context: Context): List<DaySummary> {
+        val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
+        val result = mutableListOf<DaySummary>()
+        for (offset in 6 downTo 0) {
+            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
+            val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+            val label = if (offset == 0) "Today" else dayFmt.format(cal.time)
+            val total = getUsageForDay(context, dateKey).sumOf { it.second }
+            result.add(DaySummary(dateKey, label, total))
+        }
+        return result
+    }
+
+    @Synchronized
+    fun getSessionsForDay(context: Context, dateKey: String): List<UsageSession> {
+        val list = mutableListOf<UsageSession>()
+        if (dateKey == todayKey()) {
+            val curPkg = activePkg
+            if (curPkg != null && activeStartElapsedMs > 0L) {
+                val liveDelta = SystemClock.elapsedRealtime() - activeStartElapsedMs
+                if (liveDelta >= 1000L) {
+                    list.add(
+                        UsageSession(
+                            pkg = curPkg,
+                            appName = resolveAppName(context, curPkg),
+                            startWallMs = activeStartWallMs,
+                            endWallMs = System.currentTimeMillis(),
+                            durationMs = liveDelta
+                        )
+                    )
+                }
+            }
+        }
+
+        val raw = prefs(context).getString(KEY_SESSIONS_PREFIX + dateKey, "") ?: ""
+        for (line in raw.lineSequence()) {
+            val parts = line.split(",")
+            if (parts.size == 4) {
+                val pkg = parts[0]
+                val s = parts[1].toLongOrNull() ?: continue
+                val e = parts[2].toLongOrNull() ?: continue
+                val d = parts[3].toLongOrNull() ?: continue
+                list.add(UsageSession(pkg, resolveAppName(context, pkg), s, e, d))
+            }
+        }
+        return list
     }
 
     @Synchronized
@@ -105,14 +196,19 @@ object AppTimeTracker {
         val m = (totalSec % 3600L) / 60L
         val s = totalSec % 60L
         return when {
-            h > 0L -> "${h}h ${m}m ${s}s"
+            h > 0L -> "${h}h ${m}m"
             m > 0L -> "${m}m ${s}s"
             else -> "${s}s"
         }
     }
 
+    fun formatTimeRange(startMs: Long, endMs: Long): String {
+        val fmt = SimpleDateFormat("hh:mm a", Locale.getDefault())
+        return "${fmt.format(Date(startMs))} – ${fmt.format(Date(endMs))}"
+    }
+
     fun resolveAppName(context: Context, pkg: String): String {
-        return try {
+        try {
             val pm = context.packageManager
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
@@ -120,9 +216,27 @@ object AppTimeTracker {
                 @Suppress("DEPRECATION")
                 pm.getApplicationInfo(pkg, 0)
             }
-            pm.getApplicationLabel(info).toString()
+            val label = pm.getApplicationLabel(info).toString()
+            prefs(context).edit().putString(KEY_LABEL_PREFIX + pkg, label).apply()
+            return label
         } catch (_: Exception) {
-            pkg
+            val cached = prefs(context).getString(KEY_LABEL_PREFIX + pkg, null)
+            return if (!cached.isNullOrBlank()) "$cached (Uninstalled)" else "$pkg (Uninstalled)"
+        }
+    }
+
+    private fun cacheAppLabel(context: Context, pkg: String) {
+        try {
+            val pm = context.packageManager
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(pkg, 0)
+            }
+            val label = pm.getApplicationLabel(info).toString()
+            prefs(context).edit().putString(KEY_LABEL_PREFIX + pkg, label).apply()
+        } catch (_: Exception) {
         }
     }
 
