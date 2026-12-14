@@ -1,18 +1,26 @@
 package com.focusguard.controller
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.os.UserManager
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -37,11 +45,29 @@ class MainActivity : Activity() {
 
     // Tab views
     private lateinit var tabShieldView: LinearLayout
+    private lateinit var tabUsageView: LinearLayout
     private lateinit var tabUnlockView: LinearLayout
     private lateinit var tabSystemView: LinearLayout
     private lateinit var navShieldBtn: TextView
+    private lateinit var navUsageBtn: TextView
     private lateinit var navUnlockBtn: TextView
     private lateinit var navSystemBtn: TextView
+    private var currentTab = 0
+
+    // Usage tab
+    private lateinit var trackerAccessText: TextView
+    private lateinit var trackerBatteryText: TextView
+    private lateinit var totalTimeText: TextView
+    private lateinit var usageListContainer: LinearLayout
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val usageTicker = object : Runnable {
+        override fun run() {
+            if (currentTab == 1) {
+                updateUsageTab()
+                uiHandler.postDelayed(this, 2000L)
+            }
+        }
+    }
 
     // Shield tab
     private lateinit var enableAllButton: Button
@@ -123,10 +149,12 @@ class MainActivity : Activity() {
         }
 
         tabShieldView = buildShieldTab()
+        tabUsageView = buildUsageTab()
         tabUnlockView = buildUnlockTab()
         tabSystemView = buildSystemTab()
 
         contentHost.addView(tabShieldView)
+        contentHost.addView(tabUsageView)
         contentHost.addView(tabUnlockView)
         contentHost.addView(tabSystemView)
 
@@ -146,9 +174,11 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(8))
         }
         navShieldBtn = makeNavItem("Shield") { switchTab(0) }
-        navUnlockBtn = makeNavItem("Unlock") { switchTab(1) }
-        navSystemBtn = makeNavItem("System") { switchTab(2) }
+        navUsageBtn = makeNavItem("Usage") { switchTab(1) }
+        navUnlockBtn = makeNavItem("Unlock") { switchTab(2) }
+        navSystemBtn = makeNavItem("System") { switchTab(3) }
         bottomBar.addView(navShieldBtn)
+        bottomBar.addView(navUsageBtn)
         bottomBar.addView(navUnlockBtn)
         bottomBar.addView(navSystemBtn)
 
@@ -357,6 +387,67 @@ class MainActivity : Activity() {
         return col
     }
 
+    private fun buildUsageTab(): LinearLayout {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val setupCard = makeCard()
+        setupCard.addView(makeSectionTitle("Real-Time Usage Tracker (24/7)"))
+
+        trackerAccessText = TextView(this).apply {
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(6))
+        }
+        val accessBtn = makeStyledButton(
+            label = "Enable Accessibility Tracker",
+            bgColor = "#0284C7",
+            textColor = "#FFFFFF"
+        ) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        trackerBatteryText = TextView(this).apply {
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(6))
+        }
+        val batteryBtn = makeStyledButton(
+            label = "Allow Unrestricted Battery (24/7)",
+            bgColor = "#0F766E",
+            textColor = "#FFFFFF"
+        ) {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        }
+
+        setupCard.addView(trackerAccessText)
+        setupCard.addView(accessBtn, itemMargins())
+        setupCard.addView(trackerBatteryText)
+        setupCard.addView(batteryBtn)
+        col.addView(setupCard, cardMargins())
+
+        val statsCard = makeCard()
+        statsCard.addView(makeSectionTitle("Today's Foreground Screen Time"))
+
+        totalTimeText = TextView(this).apply {
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#1E3A8A"))
+            background = makeRoundedBox("#EFF6FF", "#BFDBFE", 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        usageListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        statsCard.addView(totalTimeText, itemMargins())
+        statsCard.addView(usageListContainer)
+        col.addView(statsCard, cardMargins(bottomDp = 0))
+
+        return col
+    }
+
     private fun buildSystemTab(): LinearLayout {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
@@ -376,25 +467,35 @@ class MainActivity : Activity() {
     }
 
     private fun switchTab(index: Int) {
+        currentTab = index
         tabShieldView.visibility = if (index == 0) View.VISIBLE else View.GONE
-        tabUnlockView.visibility = if (index == 1) View.VISIBLE else View.GONE
-        tabSystemView.visibility = if (index == 2) View.VISIBLE else View.GONE
+        tabUsageView.visibility = if (index == 1) View.VISIBLE else View.GONE
+        tabUnlockView.visibility = if (index == 2) View.VISIBLE else View.GONE
+        tabSystemView.visibility = if (index == 3) View.VISIBLE else View.GONE
 
         styleNavItem(navShieldBtn, index == 0)
-        styleNavItem(navUnlockBtn, index == 1)
-        styleNavItem(navSystemBtn, index == 2)
+        styleNavItem(navUsageBtn, index == 1)
+        styleNavItem(navUnlockBtn, index == 2)
+        styleNavItem(navSystemBtn, index == 3)
+
+        uiHandler.removeCallbacks(usageTicker)
+        if (index == 1) {
+            updateUsageTab()
+            uiHandler.postDelayed(usageTicker, 2000L)
+        }
     }
 
     private fun openTopMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         popup.menu.add(0, 0, 0, "Policy Shield")
-        popup.menu.add(0, 1, 1, "7-Day Unlock")
-        popup.menu.add(0, 2, 2, "Managed Apps & Audit Log")
-        popup.menu.add(0, 3, 3, "Refresh Status")
+        popup.menu.add(0, 1, 1, "App Usage Tracker")
+        popup.menu.add(0, 2, 2, "7-Day Unlock")
+        popup.menu.add(0, 3, 3, "Managed Apps & Audit Log")
+        popup.menu.add(0, 4, 4, "Refresh Status")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                0, 1, 2 -> switchTab(item.itemId)
-                3 -> refreshUi()
+                0, 1, 2, 3 -> switchTab(item.itemId)
+                4 -> refreshUi()
             }
             true
         }
@@ -404,6 +505,15 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshUi()
+        if (currentTab == 1) {
+            uiHandler.removeCallbacks(usageTicker)
+            uiHandler.postDelayed(usageTicker, 2000L)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        uiHandler.removeCallbacks(usageTicker)
     }
 
     private fun refreshUi() {
@@ -498,6 +608,99 @@ class MainActivity : Activity() {
 
         updateUnlockTab(isOwner)
         updateSystemTab(isOwner, admin)
+        updateUsageTab()
+    }
+
+    private fun updateUsageTab() {
+        val accessOn = isTrackerAccessibilityEnabled()
+        trackerAccessText.text = "Accessibility Tracker: ${if (accessOn) "ACTIVE (Real-Time)" else "NOT ENABLED"}"
+        trackerAccessText.setTextColor(Color.parseColor(if (accessOn) "#166534" else "#991B1B"))
+
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val batteryFree = pm.isIgnoringBatteryOptimizations(packageName)
+        trackerBatteryText.text = "24/7 Battery Mode: ${if (batteryFree) "UNRESTRICTED" else "OPTIMIZED (Tap below)"}"
+        trackerBatteryText.setTextColor(Color.parseColor(if (batteryFree) "#166534" else "#92400E"))
+
+        val items = AppTimeTracker.getTodayUsage(this)
+        val totalMs = items.sumOf { it.second }
+        totalTimeText.text = "Total Foreground Time Today: ${AppTimeTracker.formatDuration(totalMs)}"
+
+        usageListContainer.removeAllViews()
+        if (items.isEmpty()) {
+            usageListContainer.addView(TextView(this).apply {
+                text = "No foreground app usage recorded yet today."
+                textSize = 13f
+                setTextColor(Color.parseColor("#64748B"))
+            })
+            return
+        }
+
+        val maxMs = items.first().second.coerceAtLeast(1L)
+        for ((index, entry) in items.withIndex()) {
+            val (pkg, ms) = entry
+            val appName = AppTimeTracker.resolveAppName(this, pkg)
+            val isLive = pkg == AppTimeTracker.getActivePackage()
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            val topLine = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            topLine.addView(TextView(this).apply {
+                text = if (isLive) "$appName (Live)" else appName
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#0F172A"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            topLine.addView(TextView(this).apply {
+                text = AppTimeTracker.formatDuration(ms)
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#1D4ED8"))
+            })
+
+            val pkgLine = TextView(this).apply {
+                text = pkg
+                textSize = 11f
+                setTextColor(Color.parseColor("#64748B"))
+                setPadding(0, dp(2), 0, dp(6))
+            }
+
+            val pct = ((ms * 100f) / maxMs).coerceIn(3f, 100f)
+            val barBg = FrameLayout(this).apply {
+                background = makeRoundedBox("#E2E8F0", "#E2E8F0", 4)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6))
+            }
+            val barFill = View(this).apply {
+                background = makeRoundedBox("#2563EB", "#2563EB", 4)
+                layoutParams = FrameLayout.LayoutParams(
+                    ((resources.displayMetrics.widthPixels - dp(80)) * (pct / 100f)).toInt().coerceAtLeast(dp(8)),
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            }
+            barBg.addView(barFill)
+
+            row.addView(topLine)
+            row.addView(pkgLine)
+            row.addView(barBg)
+
+            val gap = if (index == items.lastIndex) 0 else 8
+            usageListContainer.addView(row, itemMargins(bottomDp = gap))
+        }
+    }
+
+    private fun isTrackerAccessibilityEnabled(): Boolean {
+        val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val enabled = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        return enabled.any {
+            it.resolveInfo.serviceInfo.packageName == packageName &&
+                it.resolveInfo.serviceInfo.name == UsageTrackerService::class.java.name
+        }
     }
 
     private fun bindPolicySwitch(

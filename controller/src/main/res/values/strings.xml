@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="admin_description">Enforces application, browser, and network DNS policies on this managed device.</string>
+    <string name="usage_tracker_description">Tracks foreground application usage time in real time without counting background activity.</string>
 </resources>
