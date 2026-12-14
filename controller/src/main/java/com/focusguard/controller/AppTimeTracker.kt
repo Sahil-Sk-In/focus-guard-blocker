@@ -31,6 +31,8 @@ object AppTimeTracker {
     private const val KEY_DAY_PREFIX = "day_"
     private const val KEY_SESSIONS_PREFIX = "sessions_"
     private const val KEY_LABEL_PREFIX = "label_"
+    private const val GOOGLE_APP_PKG = "com.google.android.googlequicksearchbox"
+    private const val VIRTUAL_GEMINI_PKG = "com.google.android.apps.bard"
 
     @Volatile
     private var activePkg: String? = null
@@ -58,14 +60,16 @@ object AppTimeTracker {
     private fun todayKey(): String = dateKeyForOffset(0)
 
     @Synchronized
-    fun onForegroundPackageChanged(context: Context, newPkg: String?) {
-        if (newPkg.isNullOrBlank()) return
-        if (isKeyboardPackage(context, newPkg)) return
+    fun onForegroundPackageChanged(context: Context, rawPkg: String?, className: String? = null) {
+        if (rawPkg.isNullOrBlank()) return
+        if (isKeyboardPackage(context, rawPkg)) return
 
-        if (newPkg == "com.android.systemui" || isLauncherPackage(context, newPkg)) {
+        if (rawPkg == "com.android.systemui" || isLauncherPackage(context, rawPkg)) {
             flushActiveSessionLocked(context)
             return
         }
+
+        val newPkg = resolveEffectivePackage(rawPkg, className)
 
         if (newPkg == activePkg) return
 
@@ -77,6 +81,19 @@ object AppTimeTracker {
         activePkg = newPkg
         activeStartElapsedMs = SystemClock.elapsedRealtime()
         activeStartWallMs = System.currentTimeMillis()
+    }
+
+    private fun resolveEffectivePackage(rawPkg: String, className: String?): String {
+        if (rawPkg != GOOGLE_APP_PKG) return rawPkg
+        val cls = className?.lowercase(Locale.US) ?: ""
+        val isGeminiClass = cls.contains("robin") || cls.contains("bard") || cls.contains("gemini")
+        if (isGeminiClass) return VIRTUAL_GEMINI_PKG
+
+        // Keep Gemini active across non-Activity dialogs/popups inside the Google app
+        if (activePkg == VIRTUAL_GEMINI_PKG && !cls.endsWith("activity")) {
+            return VIRTUAL_GEMINI_PKG
+        }
+        return rawPkg
     }
 
     @Synchronized
@@ -208,6 +225,7 @@ object AppTimeTracker {
     }
 
     fun resolveAppName(context: Context, pkg: String): String {
+        if (pkg == VIRTUAL_GEMINI_PKG) return "Gemini"
         try {
             val pm = context.packageManager
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
