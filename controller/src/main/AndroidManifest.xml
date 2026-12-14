@@ -32,6 +32,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".AppDetailActivity"
+            android:exported="false" />
+
         <receiver
             android:name=".FocusAdminReceiver"
             android:description="@string/admin_description"
@@ -45,6 +49,10 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+
+        <activity
+            android:name=".AppDetailActivity"
+            android:exported="false" />
 
         <receiver
             android:name=".PackageMonitorReceiver"

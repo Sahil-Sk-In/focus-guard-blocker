@@ -57,12 +57,17 @@ class MainActivity : Activity() {
     // Usage tab
     private lateinit var trackerAccessText: TextView
     private lateinit var trackerBatteryText: TextView
+    private lateinit var usageDateText: TextView
+    private lateinit var usagePrevDayBtn: Button
+    private lateinit var usageNextDayBtn: Button
+    private lateinit var usage7dBtn: Button
+    private lateinit var usage30dBtn: Button
     private lateinit var sevenDayKpiText: TextView
-    private lateinit var sevenDayChart: SevenDayChartView
+    private lateinit var tradingChart: TradingChartView
     private lateinit var totalTimeText: TextView
     private lateinit var usageListContainer: LinearLayout
-    private lateinit var timelineContainer: LinearLayout
-    private var selectedDateKey: String = AppTimeTracker.dateKeyForOffset(0)
+    private var selectedDayOffset: Int = 0
+    private var selectedRangeDays: Int = 7
     private val uiHandler = Handler(Looper.getMainLooper())
     private val usageTicker = object : Runnable {
         override fun run() {
@@ -433,33 +438,104 @@ class MainActivity : Activity() {
         setupCard.addView(batteryBtn)
         col.addView(setupCard, cardMargins())
 
-        // 7-Day Dashboard & Graph Card
+        // Date Navigator Card (Date + Prev/Next Day buttons)
+        val dateCard = makeCard()
+        usageDateText = TextView(this).apply {
+            textSize = 15.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(8))
+        }
+        val navDayRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        usagePrevDayBtn = makeStyledButton("< Prev Day", "#E2E8F0", "#0F172A") {
+            if (selectedDayOffset < 29) {
+                selectedDayOffset++
+                updateUsageTab()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, dp(6), 0)
+            }
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+        }
+        usageNextDayBtn = makeStyledButton("Next Day >", "#E2E8F0", "#0F172A") {
+            if (selectedDayOffset > 0) {
+                selectedDayOffset--
+                updateUsageTab()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(6), 0, 0, 0)
+            }
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+        }
+        navDayRow.addView(usagePrevDayBtn)
+        navDayRow.addView(usageNextDayBtn)
+        dateCard.addView(usageDateText)
+        dateCard.addView(navDayRow)
+        col.addView(dateCard, cardMargins())
+
+        // Trading-Style Chart Card (7D / 30D)
         val chartCard = makeCard()
-        chartCard.addView(makeSectionTitle("Last 7 Days Dashboard (Tap Bar for Day)"))
+        val chartHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        chartHeader.addView(TextView(this).apply {
+            text = "Screen Time Trend"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        usage7dBtn = makeStyledButton("7D", "#2563EB", "#FFFFFF") {
+            selectedRangeDays = 7
+            updateUsageTab()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, dp(6), 0) }
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        usage30dBtn = makeStyledButton("30D", "#E2E8F0", "#0F172A") {
+            selectedRangeDays = 30
+            updateUsageTab()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        chartHeader.addView(usage7dBtn)
+        chartHeader.addView(usage30dBtn)
 
         sevenDayKpiText = TextView(this).apply {
-            textSize = 13.5f
+            textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#1E3A8A"))
-            background = makeRoundedBox("#EFF6FF", "#BFDBFE", 10)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(0, 0, 0, dp(8))
         }
-        sevenDayChart = SevenDayChartView(this) { dateKey ->
-            selectedDateKey = dateKey
+        tradingChart = TradingChartView(this) { idx, _ ->
+            selectedDayOffset = (selectedRangeDays - 1 - idx).coerceIn(0, 29)
             updateUsageTab()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(165)
+                dp(185)
             )
         }
-        chartCard.addView(sevenDayKpiText, itemMargins())
-        chartCard.addView(sevenDayChart)
+        chartCard.addView(chartHeader)
+        chartCard.addView(sevenDayKpiText)
+        chartCard.addView(tradingChart)
         col.addView(chartCard, cardMargins())
 
-        // Selected Day Apps Breakdown Card
+        // Selected Day Apps Breakdown Card (tap any app for its own graph & timeline)
         val statsCard = makeCard()
-        statsCard.addView(makeSectionTitle("App Usage Breakdown"))
+        statsCard.addView(makeSectionTitle("App Usage (Tap App for Graph & Timeline)"))
 
         totalTimeText = TextView(this).apply {
             textSize = 14f
@@ -472,14 +548,7 @@ class MainActivity : Activity() {
 
         statsCard.addView(totalTimeText, itemMargins())
         statsCard.addView(usageListContainer)
-        col.addView(statsCard, cardMargins())
-
-        // Session Timeline Card
-        val timelineCard = makeCard()
-        timelineCard.addView(makeSectionTitle("Session Timeline (Exact Times)"))
-        timelineContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        timelineCard.addView(timelineContainer)
-        col.addView(timelineCard, cardMargins(bottomDp = 0))
+        col.addView(statsCard, cardMargins(bottomDp = 0))
 
         return col
     }
@@ -657,22 +726,39 @@ class MainActivity : Activity() {
         trackerBatteryText.text = "24/7 Battery Mode: ${if (batteryFree) "UNRESTRICTED" else "OPTIMIZED (Tap below)"}"
         trackerBatteryText.setTextColor(Color.parseColor(if (batteryFree) "#166534" else "#92400E"))
 
-        val weekSummary = AppTimeTracker.getLast7DaysSummary(this)
-        val weekTotalMs = weekSummary.sumOf { it.totalMs }
-        val dailyAvgMs = weekTotalMs / 7L
-        sevenDayKpiText.text =
-            "7-Day Total: ${AppTimeTracker.formatDuration(weekTotalMs)}  •  Daily Avg: ${AppTimeTracker.formatDuration(dailyAvgMs)}"
-        sevenDayChart.setData(weekSummary, selectedDateKey)
+        val selectedDateKey = AppTimeTracker.dateKeyForOffset(selectedDayOffset)
+        usageDateText.text = AppTimeTracker.formatDateHeader(selectedDayOffset)
+        setButtonEnabled(usagePrevDayBtn, selectedDayOffset < 29)
+        setButtonEnabled(usageNextDayBtn, selectedDayOffset > 0)
 
-        val selectedLabel = weekSummary.firstOrNull { it.dateKey == selectedDateKey }?.shortLabel ?: selectedDateKey
+        usage7dBtn.background = makeRoundedBox(
+            if (selectedRangeDays == 7) "#2563EB" else "#E2E8F0",
+            if (selectedRangeDays == 7) "#2563EB" else "#E2E8F0",
+            8
+        )
+        usage7dBtn.setTextColor(Color.parseColor(if (selectedRangeDays == 7) "#FFFFFF" else "#0F172A"))
+        usage30dBtn.background = makeRoundedBox(
+            if (selectedRangeDays == 30) "#2563EB" else "#E2E8F0",
+            if (selectedRangeDays == 30) "#2563EB" else "#E2E8F0",
+            8
+        )
+        usage30dBtn.setTextColor(Color.parseColor(if (selectedRangeDays == 30) "#FFFFFF" else "#0F172A"))
+
+        val trendData = AppTimeTracker.getLastNDaysSummary(this, selectedRangeDays)
+        val rangeTotalMs = trendData.sumOf { it.totalMs }
+        val dailyAvgMs = rangeTotalMs / selectedRangeDays.toLong()
+        sevenDayKpiText.text =
+            "${selectedRangeDays}D Total: ${AppTimeTracker.formatDuration(rangeTotalMs)}  •  Daily Avg: ${AppTimeTracker.formatDuration(dailyAvgMs)}"
+        tradingChart.setData(trendData, selectedDateKey, useBarMode = false)
+
         val items = AppTimeTracker.getUsageForDay(this, selectedDateKey)
         val totalMs = items.sumOf { it.second }
-        totalTimeText.text = "$selectedLabel Total: ${AppTimeTracker.formatDuration(totalMs)}"
+        totalTimeText.text = "Total Screen Time: ${AppTimeTracker.formatDuration(totalMs)}"
 
         usageListContainer.removeAllViews()
         if (items.isEmpty()) {
             usageListContainer.addView(TextView(this).apply {
-                text = "No foreground app usage recorded for $selectedLabel."
+                text = "No foreground app usage recorded for this day."
                 textSize = 13f
                 setTextColor(Color.parseColor("#64748B"))
             })
@@ -681,13 +767,20 @@ class MainActivity : Activity() {
             for ((index, entry) in items.withIndex()) {
                 val (pkg, ms) = entry
                 val appName = AppTimeTracker.resolveAppName(this, pkg)
-                val isLive = selectedDateKey == AppTimeTracker.dateKeyForOffset(0) &&
-                    pkg == AppTimeTracker.getActivePackage()
+                val isLive = selectedDayOffset == 0 && pkg == AppTimeTracker.getActivePackage()
 
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
                     setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setOnClickListener {
+                        startActivity(
+                            Intent(this@MainActivity, AppDetailActivity::class.java).apply {
+                                putExtra(AppDetailActivity.EXTRA_PKG, pkg)
+                                putExtra(AppDetailActivity.EXTRA_OFFSET, selectedDayOffset)
+                            }
+                        )
+                    }
                 }
                 val topLine = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -701,7 +794,7 @@ class MainActivity : Activity() {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 topLine.addView(TextView(this).apply {
-                    text = AppTimeTracker.formatDuration(ms)
+                    text = "${AppTimeTracker.formatDuration(ms)}  ›"
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(Color.parseColor("#1D4ED8"))
@@ -734,50 +827,6 @@ class MainActivity : Activity() {
 
                 val gap = if (index == items.lastIndex) 0 else 8
                 usageListContainer.addView(row, itemMargins(bottomDp = gap))
-            }
-        }
-
-        // Session timeline for selected day
-        val sessions = AppTimeTracker.getSessionsForDay(this, selectedDateKey)
-        timelineContainer.removeAllViews()
-        if (sessions.isEmpty()) {
-            timelineContainer.addView(TextView(this).apply {
-                text = "No sessions recorded for $selectedLabel."
-                textSize = 13f
-                setTextColor(Color.parseColor("#64748B"))
-            })
-        } else {
-            for ((index, s) in sessions.take(50).withIndex()) {
-                val itemBox = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = makeRoundedBox("#F8FAFC", "#E2E8F0", 8)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                }
-                val leftCol = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                leftCol.addView(TextView(this).apply {
-                    text = s.appName
-                    textSize = 13.5f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#0F172A"))
-                })
-                leftCol.addView(TextView(this).apply {
-                    text = AppTimeTracker.formatTimeRange(s.startWallMs, s.endWallMs)
-                    textSize = 11.5f
-                    setTextColor(Color.parseColor("#64748B"))
-                })
-                itemBox.addView(leftCol)
-                itemBox.addView(TextView(this).apply {
-                    text = AppTimeTracker.formatDuration(s.durationMs)
-                    textSize = 12.5f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#0F766E"))
-                })
-                val gap = if (index == minOf(sessions.lastIndex, 49)) 0 else 6
-                timelineContainer.addView(itemBox, itemMargins(bottomDp = gap))
             }
         }
     }

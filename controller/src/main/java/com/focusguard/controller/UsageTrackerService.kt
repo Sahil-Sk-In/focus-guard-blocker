@@ -32,7 +32,11 @@ class UsageTrackerService : AccessibilityService() {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString()
-        AppTimeTracker.onForegroundPackageChanged(this, pkg, cls)
+        val hintText = buildString {
+            event.text?.forEach { append(it).append(' ') }
+            event.contentDescription?.let { append(it) }
+        }
+        AppTimeTracker.onForegroundPackageChanged(this, pkg, cls, hintText)
     }
 
     override fun onInterrupt() {

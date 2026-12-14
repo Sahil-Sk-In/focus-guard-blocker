@@ -57,10 +57,25 @@ object AppTimeTracker {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
+    fun formatDateHeader(daysAgo: Int): String {
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -daysAgo) }
+        val dateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(cal.time)
+        return when (daysAgo) {
+            0 -> "Today • $dateStr"
+            1 -> "Yesterday • $dateStr"
+            else -> "${SimpleDateFormat("EEE", Locale.getDefault()).format(cal.time)} • $dateStr"
+        }
+    }
+
     private fun todayKey(): String = dateKeyForOffset(0)
 
     @Synchronized
-    fun onForegroundPackageChanged(context: Context, rawPkg: String?, className: String? = null) {
+    fun onForegroundPackageChanged(
+        context: Context,
+        rawPkg: String?,
+        className: String? = null,
+        hintText: String? = null
+    ) {
         if (rawPkg.isNullOrBlank()) return
         if (isKeyboardPackage(context, rawPkg)) return
 
@@ -69,13 +84,11 @@ object AppTimeTracker {
             return
         }
 
-        val newPkg = resolveEffectivePackage(rawPkg, className)
+        val newPkg = resolveEffectivePackage(rawPkg, className, hintText)
 
         if (newPkg == activePkg) return
 
         flushActiveSessionLocked(context)
-
-        // Cache label while app is installed so uninstalled apps keep their friendly name
         cacheAppLabel(context, newPkg)
 
         activePkg = newPkg
@@ -83,14 +96,23 @@ object AppTimeTracker {
         activeStartWallMs = System.currentTimeMillis()
     }
 
-    private fun resolveEffectivePackage(rawPkg: String, className: String?): String {
+    private fun resolveEffectivePackage(
+        rawPkg: String,
+        className: String?,
+        hintText: String?
+    ): String {
         if (rawPkg != GOOGLE_APP_PKG) return rawPkg
         val cls = className?.lowercase(Locale.US) ?: ""
-        val isGeminiClass = cls.contains("robin") || cls.contains("bard") || cls.contains("gemini")
-        if (isGeminiClass) return VIRTUAL_GEMINI_PKG
+        val txt = hintText?.lowercase(Locale.US) ?: ""
+        val isGemini = cls.contains("robin") ||
+            cls.contains("bard") ||
+            cls.contains("gemini") ||
+            cls.contains("assistant") ||
+            cls.contains("opa") ||
+            txt.contains("gemini")
+        if (isGemini) return VIRTUAL_GEMINI_PKG
 
-        // Keep Gemini active across non-Activity dialogs/popups inside the Google app
-        if (activePkg == VIRTUAL_GEMINI_PKG && !cls.endsWith("activity")) {
+        if (activePkg == VIRTUAL_GEMINI_PKG && !cls.contains("search") && !cls.contains("velvet")) {
             return VIRTUAL_GEMINI_PKG
         }
         return rawPkg
@@ -127,8 +149,7 @@ object AppTimeTracker {
             val existing = p.getString(sessPrefKey, "") ?: ""
             val line = "$pkg,$startWall,$nowWall,$delta"
             val updated = if (existing.isBlank()) line else "$line\n$existing"
-            // Keep up to 200 sessions per day
-            val trimmed = updated.lineSequence().take(200).joinToString("\n")
+            val trimmed = updated.lineSequence().take(300).joinToString("\n")
             editor.putString(sessPrefKey, trimmed)
         }
         editor.apply()
@@ -156,25 +177,30 @@ object AppTimeTracker {
     }
 
     @Synchronized
-    fun getLast7DaysSummary(context: Context): List<DaySummary> {
-        val dayFmt = SimpleDateFormat("EEE", Locale.getDefault())
+    fun getLastNDaysSummary(context: Context, days: Int, filterPkg: String? = null): List<DaySummary> {
+        val dayFmt = SimpleDateFormat(if (days <= 7) "EEE" else "dd", Locale.getDefault())
         val result = mutableListOf<DaySummary>()
-        for (offset in 6 downTo 0) {
+        for (offset in (days - 1) downTo 0) {
             val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
             val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
             val label = if (offset == 0) "Today" else dayFmt.format(cal.time)
-            val total = getUsageForDay(context, dateKey).sumOf { it.second }
+            val dayItems = getUsageForDay(context, dateKey)
+            val total = if (filterPkg == null) {
+                dayItems.sumOf { it.second }
+            } else {
+                dayItems.firstOrNull { it.first == filterPkg }?.second ?: 0L
+            }
             result.add(DaySummary(dateKey, label, total))
         }
         return result
     }
 
     @Synchronized
-    fun getSessionsForDay(context: Context, dateKey: String): List<UsageSession> {
+    fun getSessionsForDay(context: Context, dateKey: String, filterPkg: String? = null): List<UsageSession> {
         val list = mutableListOf<UsageSession>()
         if (dateKey == todayKey()) {
             val curPkg = activePkg
-            if (curPkg != null && activeStartElapsedMs > 0L) {
+            if (curPkg != null && (filterPkg == null || curPkg == filterPkg) && activeStartElapsedMs > 0L) {
                 val liveDelta = SystemClock.elapsedRealtime() - activeStartElapsedMs
                 if (liveDelta >= 1000L) {
                     list.add(
@@ -195,6 +221,7 @@ object AppTimeTracker {
             val parts = line.split(",")
             if (parts.size == 4) {
                 val pkg = parts[0]
+                if (filterPkg != null && pkg != filterPkg) continue
                 val s = parts[1].toLongOrNull() ?: continue
                 val e = parts[2].toLongOrNull() ?: continue
                 val d = parts[3].toLongOrNull() ?: continue
@@ -202,6 +229,28 @@ object AppTimeTracker {
             }
         }
         return list
+    }
+
+    @Synchronized
+    fun getHourlySummaryForApp(context: Context, pkg: String, dateKey: String): List<DaySummary> {
+        val hourly = LongArray(24)
+        val sessions = getSessionsForDay(context, dateKey, pkg)
+        val cal = Calendar.getInstance()
+        for (s in sessions) {
+            cal.timeInMillis = s.startWallMs
+            val hour = cal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23)
+            hourly[hour] += s.durationMs
+        }
+        return (0..23).map { h ->
+            val label = when (h) {
+                0 -> "12a"
+                6 -> "6a"
+                12 -> "12p"
+                18 -> "6p"
+                else -> ""
+            }
+            DaySummary(h.toString(), label, hourly[h])
+        }
     }
 
     @Synchronized
@@ -244,6 +293,7 @@ object AppTimeTracker {
     }
 
     private fun cacheAppLabel(context: Context, pkg: String) {
+        if (pkg == VIRTUAL_GEMINI_PKG) return
         try {
             val pm = context.packageManager
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
