@@ -24,6 +24,8 @@ import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
@@ -55,19 +57,27 @@ class MainActivity : Activity() {
     private var currentTab = 0
 
     // Usage tab
+    private lateinit var usageSetupCard: LinearLayout
     private lateinit var trackerAccessText: TextView
     private lateinit var trackerBatteryText: TextView
     private lateinit var usageDateText: TextView
-    private lateinit var usagePrevDayBtn: Button
-    private lateinit var usageNextDayBtn: Button
+    private lateinit var usageDeltaText: TextView
+    private lateinit var usagePrevDayBtn: TextView
+    private lateinit var usageNextDayBtn: TextView
+    private lateinit var usageDonutView: UsageDonutView
+    private lateinit var usageLaunchesText: TextView
+    private lateinit var usageAppsCountText: TextView
+    private lateinit var usageRangeTitleText: TextView
+    private lateinit var usageRangeSubText: TextView
     private lateinit var usage7dBtn: Button
+    private lateinit var usage14dBtn: Button
     private lateinit var usage30dBtn: Button
-    private lateinit var sevenDayKpiText: TextView
-    private lateinit var tradingChart: TradingChartView
-    private lateinit var totalTimeText: TextView
+    private lateinit var usageBarsScroll: HorizontalScrollView
+    private lateinit var usageBarsRow: LinearLayout
     private lateinit var usageListContainer: LinearLayout
     private var selectedDayOffset: Int = 0
     private var selectedRangeDays: Int = 7
+    private var showAllUsageApps: Boolean = false
     private val uiHandler = Handler(Looper.getMainLooper())
     private val usageTicker = object : Runnable {
         override fun run() {
@@ -399,8 +409,9 @@ class MainActivity : Activity() {
     private fun buildUsageTab(): LinearLayout {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        val setupCard = makeCard()
-        setupCard.addView(makeSectionTitle("Real-Time Usage Tracker (24/7)"))
+        // Permission Setup Card (auto-hides once both Accessibility & Battery are enabled)
+        usageSetupCard = makeCard()
+        usageSetupCard.addView(makeSectionTitle("Usage Tracking Setup"))
 
         trackerAccessText = TextView(this).apply {
             textSize = 13f
@@ -408,8 +419,8 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(6))
         }
         val accessBtn = makeStyledButton(
-            label = "Enable Accessibility Tracker",
-            bgColor = "#0284C7",
+            label = "Enable Usage Service",
+            bgColor = "#1A73E8",
             textColor = "#FFFFFF"
         ) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -432,125 +443,221 @@ class MainActivity : Activity() {
             startActivity(intent)
         }
 
-        setupCard.addView(trackerAccessText)
-        setupCard.addView(accessBtn, itemMargins())
-        setupCard.addView(trackerBatteryText)
-        setupCard.addView(batteryBtn)
-        col.addView(setupCard, cardMargins())
+        usageSetupCard.addView(trackerAccessText)
+        usageSetupCard.addView(accessBtn, itemMargins())
+        usageSetupCard.addView(trackerBatteryText)
+        usageSetupCard.addView(batteryBtn)
+        col.addView(usageSetupCard, cardMargins())
 
-        // Date Navigator Card (Date + Prev/Next Day buttons)
-        val dateCard = makeCard()
-        usageDateText = TextView(this).apply {
-            textSize = 15.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0F172A"))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(8))
-        }
-        val navDayRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        usagePrevDayBtn = makeStyledButton("< Prev Day", "#E2E8F0", "#0F172A") {
-            if (selectedDayOffset < 29) {
-                selectedDayOffset++
-                updateUsageTab()
-            }
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(0, 0, dp(6), 0)
-            }
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-        }
-        usageNextDayBtn = makeStyledButton("Next Day >", "#E2E8F0", "#0F172A") {
-            if (selectedDayOffset > 0) {
-                selectedDayOffset--
-                updateUsageTab()
-            }
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(dp(6), 0, 0, 0)
-            }
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-        }
-        navDayRow.addView(usagePrevDayBtn)
-        navDayRow.addView(usageNextDayBtn)
-        dateCard.addView(usageDateText)
-        dateCard.addView(navDayRow)
-        col.addView(dateCard, cardMargins())
-
-        // Trading-Style Chart Card (7D / 30D)
-        val chartCard = makeCard()
-        val chartHeader = LinearLayout(this).apply {
+        // 1. Hero Summary Card (Date + Donut + Quick Metrics)
+        val heroCard = makeCard()
+        val heroTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(12))
         }
-        chartHeader.addView(TextView(this).apply {
-            text = "Screen Time Trend"
+
+        usagePrevDayBtn = TextView(this).apply {
+            text = "‹"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+            gravity = Gravity.CENTER
+            background = makeRoundedBox("#EEF2F8", "#EEF2F8", 99)
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                setMargins(0, 0, dp(6), 0)
+            }
+            setOnClickListener {
+                if (selectedDayOffset < 29) {
+                    selectedDayOffset++
+                    updateUsageTab()
+                }
+            }
+        }
+
+        usageDateText = TextView(this).apply {
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#1A73E8"))
+            background = makeRoundedBox("#E3EDFD", "#E3EDFD", 99)
+            setPadding(dp(11), dp(5), dp(11), dp(5))
+        }
+
+        usageNextDayBtn = TextView(this).apply {
+            text = "›"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+            gravity = Gravity.CENTER
+            background = makeRoundedBox("#EEF2F8", "#EEF2F8", 99)
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                setMargins(dp(6), 0, 0, 0)
+            }
+            setOnClickListener {
+                if (selectedDayOffset > 0) {
+                    selectedDayOffset--
+                    updateUsageTab()
+                }
+            }
+        }
+
+        usageDeltaText = TextView(this).apply {
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#188038"))
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        heroTop.addView(usagePrevDayBtn)
+        heroTop.addView(usageDateText)
+        heroTop.addView(usageNextDayBtn)
+        heroTop.addView(usageDeltaText)
+        heroCard.addView(heroTop)
+
+        val heroBody = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        usageDonutView = UsageDonutView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(128), dp(128)).apply {
+                setMargins(0, 0, dp(14), 0)
+            }
+        }
+
+        val statsCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val launchesBox = makeMiniStatBox("App launches") { usageLaunchesText = it }
+        val appsUsedBox = makeMiniStatBox("Apps used") { usageAppsCountText = it }
+
+        statsCol.addView(launchesBox, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, dp(8)) })
+        statsCol.addView(appsUsedBox)
+
+        heroBody.addView(usageDonutView)
+        heroBody.addView(statsCol)
+        heroCard.addView(heroBody)
+        col.addView(heroCard, cardMargins())
+
+        // 2. Daily History Card (7 / 14 / 30 Days with Duration + Clear Date on every bar)
+        val historyCard = makeCard()
+        usageRangeTitleText = TextView(this).apply {
+            text = "Last 7 days"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0F172A"))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        usage7dBtn = makeStyledButton("7D", "#2563EB", "#FFFFFF") {
-            selectedRangeDays = 7
-            updateUsageTab()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, dp(6), 0) }
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setTextColor(Color.parseColor("#181C23"))
         }
-        usage30dBtn = makeStyledButton("30D", "#E2E8F0", "#0F172A") {
+        usageRangeSubText = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#5F6672"))
+            setPadding(0, dp(2), 0, dp(10))
+        }
+        historyCard.addView(usageRangeTitleText)
+        historyCard.addView(usageRangeSubText)
+
+        val segmented = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = makeRoundedBox("#EEF2F8", "#EEF2F8", 12)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        usage7dBtn = makeRangePillButton("7 Days") {
+            selectedRangeDays = 7
+            if (selectedDayOffset >= 7) selectedDayOffset = 0
+            updateUsageTab()
+        }
+        usage14dBtn = makeRangePillButton("14 Days") {
+            selectedRangeDays = 14
+            if (selectedDayOffset >= 14) selectedDayOffset = 0
+            updateUsageTab()
+        }
+        usage30dBtn = makeRangePillButton("30 Days") {
             selectedRangeDays = 30
             updateUsageTab()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            setPadding(dp(12), dp(6), dp(12), dp(6))
         }
-        chartHeader.addView(usage7dBtn)
-        chartHeader.addView(usage30dBtn)
+        segmented.addView(usage7dBtn)
+        segmented.addView(usage14dBtn)
+        segmented.addView(usage30dBtn)
+        historyCard.addView(segmented, itemMargins(bottomDp = 10))
 
-        sevenDayKpiText = TextView(this).apply {
-            textSize = 13f
+        usageBarsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
+        usageBarsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(usageBarsRow)
+        }
+        historyCard.addView(usageBarsScroll)
+        col.addView(historyCard, cardMargins())
+
+        // 3. Most Used Apps Card (with expandable Other apps)
+        val appsCard = makeCard()
+        val appsHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        appsHead.addView(TextView(this).apply {
+            text = "Most used apps"
+            textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1E3A8A"))
-            setPadding(0, 0, 0, dp(8))
-        }
-        tradingChart = TradingChartView(this) { idx, _ ->
-            selectedDayOffset = (selectedRangeDays - 1 - idx).coerceIn(0, 29)
-            updateUsageTab()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(185)
-            )
-        }
-        chartCard.addView(chartHeader)
-        chartCard.addView(sevenDayKpiText)
-        chartCard.addView(tradingChart)
-        col.addView(chartCard, cardMargins())
-
-        // Selected Day Apps Breakdown Card (tap any app for its own graph & timeline)
-        val statsCard = makeCard()
-        statsCard.addView(makeSectionTitle("App Usage (Tap App for Graph & Timeline)"))
-
-        totalTimeText = TextView(this).apply {
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0F172A"))
-            background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-        }
+            setTextColor(Color.parseColor("#181C23"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        appsHead.addView(TextView(this).apply {
+            text = "Tap an app for details"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#5F6672"))
+        })
         usageListContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        statsCard.addView(totalTimeText, itemMargins())
-        statsCard.addView(usageListContainer)
-        col.addView(statsCard, cardMargins(bottomDp = 0))
+        appsCard.addView(appsHead)
+        appsCard.addView(usageListContainer)
+        col.addView(appsCard, cardMargins(bottomDp = 0))
 
         return col
+    }
+
+    private fun makeMiniStatBox(label: String, bindValue: (TextView) -> Unit): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = makeRoundedBox("#EEF2F8", "#EEF2F8", 14)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        box.addView(TextView(this).apply {
+            text = label
+            textSize = 12f
+            setTextColor(Color.parseColor("#5F6672"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val valView = TextView(this).apply {
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+        }
+        bindValue(valView)
+        box.addView(valView)
+        return box
+    }
+
+    private fun makeRangePillButton(label: String, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            stateListAnimator = null
+            setPadding(0, dp(6), 0, dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { onClick() }
+        }
     }
 
     private fun buildSystemTab(): LinearLayout {
@@ -718,116 +825,342 @@ class MainActivity : Activity() {
 
     private fun updateUsageTab() {
         val accessOn = isTrackerAccessibilityEnabled()
-        trackerAccessText.text = "Accessibility Tracker: ${if (accessOn) "ACTIVE (Real-Time)" else "NOT ENABLED"}"
-        trackerAccessText.setTextColor(Color.parseColor(if (accessOn) "#166534" else "#991B1B"))
-
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val batteryFree = pm.isIgnoringBatteryOptimizations(packageName)
-        trackerBatteryText.text = "24/7 Battery Mode: ${if (batteryFree) "UNRESTRICTED" else "OPTIMIZED (Tap below)"}"
-        trackerBatteryText.setTextColor(Color.parseColor(if (batteryFree) "#166534" else "#92400E"))
+
+        if (accessOn && batteryFree) {
+            usageSetupCard.visibility = View.GONE
+        } else {
+            usageSetupCard.visibility = View.VISIBLE
+            trackerAccessText.text = "Usage Service: ${if (accessOn) "ACTIVE" else "NOT ENABLED"}"
+            trackerAccessText.setTextColor(Color.parseColor(if (accessOn) "#166534" else "#991B1B"))
+            trackerBatteryText.text = "24/7 Battery Mode: ${if (batteryFree) "UNRESTRICTED" else "OPTIMIZED (Tap below)"}"
+            trackerBatteryText.setTextColor(Color.parseColor(if (batteryFree) "#166534" else "#92400E"))
+        }
 
         val selectedDateKey = AppTimeTracker.dateKeyForOffset(selectedDayOffset)
         usageDateText.text = AppTimeTracker.formatDateHeader(selectedDayOffset)
-        setButtonEnabled(usagePrevDayBtn, selectedDayOffset < 29)
-        setButtonEnabled(usageNextDayBtn, selectedDayOffset > 0)
-
-        usage7dBtn.background = makeRoundedBox(
-            if (selectedRangeDays == 7) "#2563EB" else "#E2E8F0",
-            if (selectedRangeDays == 7) "#2563EB" else "#E2E8F0",
-            8
-        )
-        usage7dBtn.setTextColor(Color.parseColor(if (selectedRangeDays == 7) "#FFFFFF" else "#0F172A"))
-        usage30dBtn.background = makeRoundedBox(
-            if (selectedRangeDays == 30) "#2563EB" else "#E2E8F0",
-            if (selectedRangeDays == 30) "#2563EB" else "#E2E8F0",
-            8
-        )
-        usage30dBtn.setTextColor(Color.parseColor(if (selectedRangeDays == 30) "#FFFFFF" else "#0F172A"))
-
-        val trendData = AppTimeTracker.getLastNDaysSummary(this, selectedRangeDays)
-        val rangeTotalMs = trendData.sumOf { it.totalMs }
-        val dailyAvgMs = rangeTotalMs / selectedRangeDays.toLong()
-        sevenDayKpiText.text =
-            "${selectedRangeDays}D Total: ${AppTimeTracker.formatDuration(rangeTotalMs)}  •  Daily Avg: ${AppTimeTracker.formatDuration(dailyAvgMs)}"
-        tradingChart.setData(trendData, selectedDateKey, useBarMode = false)
+        usagePrevDayBtn.alpha = if (selectedDayOffset < 29) 1f else 0.38f
+        usageNextDayBtn.alpha = if (selectedDayOffset > 0) 1f else 0.38f
 
         val items = AppTimeTracker.getUsageForDay(this, selectedDateKey)
         val totalMs = items.sumOf { it.second }
-        totalTimeText.text = "Total Screen Time: ${AppTimeTracker.formatDuration(totalMs)}"
+        val daySessions = AppTimeTracker.getSessionsForDay(this, selectedDateKey)
 
+        // Compare with previous day
+        val prevDayMs = if (selectedDayOffset < 29) {
+            AppTimeTracker.getUsageForDay(this, AppTimeTracker.dateKeyForOffset(selectedDayOffset + 1))
+                .sumOf { it.second }
+        } else 0L
+        val diffMs = totalMs - prevDayMs
+        if (prevDayMs > 0L) {
+            val sign = if (diffMs >= 0L) "↑" else "↓"
+            val absStr = AppTimeTracker.formatDuration(kotlin.math.abs(diffMs))
+            usageDeltaText.text = "$sign $absStr vs prev"
+            usageDeltaText.setTextColor(Color.parseColor(if (diffMs <= 0L) "#188038" else "#D93025"))
+        } else {
+            usageDeltaText.text = ""
+        }
+
+        val palette = listOf(
+            Color.parseColor("#EA4335"),
+            Color.parseColor("#C13584"),
+            Color.parseColor("#188038"),
+            Color.parseColor("#1A73E8"),
+            Color.parseColor("#00897B")
+        )
+        val otherColor = Color.parseColor("#7B3FE4")
+
+        val donutSegs = mutableListOf<Pair<Int, Long>>()
+        items.take(5).forEachIndexed { idx, (_, ms) ->
+            donutSegs.add(palette[idx % palette.size] to ms)
+        }
+        if (items.size > 5) {
+            donutSegs.add(otherColor to items.drop(5).sumOf { it.second })
+        }
+        usageDonutView.setData(donutSegs, AppTimeTracker.formatDuration(totalMs))
+        usageLaunchesText.text = daySessions.size.toString()
+        usageAppsCountText.text = items.size.toString()
+
+        // Range pills styling
+        styleRangePill(usage7dBtn, selectedRangeDays == 7)
+        styleRangePill(usage14dBtn, selectedRangeDays == 14)
+        styleRangePill(usage30dBtn, selectedRangeDays == 30)
+
+        // Daily bars
+        val trendData = AppTimeTracker.getLastNDaysSummary(this, selectedRangeDays)
+        val rangeTotalMs = trendData.sumOf { it.totalMs }
+        val dailyAvgMs = rangeTotalMs / selectedRangeDays.toLong()
+        val firstDate = formatBarDate(trendData.firstOrNull()?.dateKey ?: selectedDateKey)
+        val lastDate = formatBarDate(trendData.lastOrNull()?.dateKey ?: selectedDateKey)
+        usageRangeTitleText.text = "Last $selectedRangeDays days"
+        usageRangeSubText.text = "$firstDate – $lastDate  •  Avg ${AppTimeTracker.formatDuration(dailyAvgMs)}/day"
+
+        val maxDayMs = trendData.maxOfOrNull { it.totalMs }?.coerceAtLeast(1L) ?: 1L
+        usageBarsRow.removeAllViews()
+        for ((idx, day) in trendData.withIndex()) {
+            val isSelected = day.dateKey == selectedDateKey
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = if (isSelected) makeRoundedBox("#E3EDFD", "#E3EDFD", 12) else null
+                setPadding(dp(3), dp(6), dp(3), dp(6))
+                layoutParams = LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, 0, dp(6), 0)
+                }
+                setOnClickListener {
+                    selectedDayOffset = (selectedRangeDays - 1 - idx).coerceIn(0, 29)
+                    updateUsageTab()
+                }
+            }
+
+            col.addView(TextView(this).apply {
+                text = formatShortHour(day.totalMs)
+                textSize = 10f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (isSelected) "#1A73E8" else "#5F6672"))
+                setPadding(0, 0, 0, dp(4))
+            })
+
+            val track = FrameLayout(this).apply {
+                background = makeRoundedBox(
+                    if (isSelected) "#D2E2FC" else "#EEF2F8",
+                    if (isSelected) "#D2E2FC" else "#EEF2F8",
+                    9
+                )
+                layoutParams = LinearLayout.LayoutParams(dp(18), dp(72))
+            }
+            val pct = (day.totalMs.toFloat() / maxDayMs.toFloat()).coerceIn(0.06f, 1f)
+            val fillHeight = if (day.totalMs == 0L) dp(3) else (dp(72) * pct).toInt().coerceAtLeast(dp(5))
+            val fill = View(this).apply {
+                background = makeRoundedBox(
+                    if (isSelected) "#1A73E8" else "#96BCF7",
+                    if (isSelected) "#1A73E8" else "#96BCF7",
+                    9
+                )
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    fillHeight,
+                    Gravity.BOTTOM
+                )
+            }
+            track.addView(fill)
+            col.addView(track)
+
+            col.addView(TextView(this).apply {
+                text = formatBarDate(day.dateKey)
+                textSize = 10.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (isSelected) "#1A73E8" else "#5F6672"))
+                setPadding(0, dp(5), 0, 0)
+            })
+
+            usageBarsRow.addView(col)
+        }
+        usageBarsScroll.post { usageBarsScroll.fullScroll(View.FOCUS_RIGHT) }
+
+        // Apps list (top 5 + expandable Other apps)
+        val opensByPkg = daySessions.groupingBy { it.pkg }.eachCount()
         usageListContainer.removeAllViews()
         if (items.isEmpty()) {
             usageListContainer.addView(TextView(this).apply {
-                text = "No foreground app usage recorded for this day."
+                text = "No app usage recorded for this day."
                 textSize = 13f
-                setTextColor(Color.parseColor("#64748B"))
+                setTextColor(Color.parseColor("#5F6672"))
             })
         } else {
             val maxMs = items.first().second.coerceAtLeast(1L)
-            for ((index, entry) in items.withIndex()) {
-                val (pkg, ms) = entry
-                val appName = AppTimeTracker.resolveAppName(this, pkg)
-                val isLive = selectedDayOffset == 0 && pkg == AppTimeTracker.getActivePackage()
+            val primaryItems = items.take(5)
+            val extraItems = if (items.size > 5) items.drop(5) else emptyList()
 
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = makeRoundedBox("#F8FAFC", "#E2E8F0", 10)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    setOnClickListener {
-                        startActivity(
-                            Intent(this@MainActivity, AppDetailActivity::class.java).apply {
-                                putExtra(AppDetailActivity.EXTRA_PKG, pkg)
-                                putExtra(AppDetailActivity.EXTRA_OFFSET, selectedDayOffset)
-                            }
+            primaryItems.forEachIndexed { idx, (pkg, ms) ->
+                val color = palette[idx % palette.size]
+                val opens = opensByPkg[pkg] ?: 1
+                usageListContainer.addView(
+                    createUsageAppRow(pkg, ms, maxMs, opens, color),
+                    itemMargins(bottomDp = 8)
+                )
+            }
+
+            if (extraItems.isNotEmpty()) {
+                if (showAllUsageApps) {
+                    extraItems.forEachIndexed { idx, (pkg, ms) ->
+                        val color = palette[idx % palette.size]
+                        val opens = opensByPkg[pkg] ?: 1
+                        usageListContainer.addView(
+                            createUsageAppRow(pkg, ms, maxMs, opens, color),
+                            itemMargins(bottomDp = 8)
                         )
                     }
                 }
-                val topLine = LinearLayout(this).apply {
+
+                val otherMs = extraItems.sumOf { it.second }
+                val toggleRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
+                    background = makeRoundedBox("#FAFBFD", "#CFD7E6", 14)
+                    setPadding(dp(10), dp(10), dp(12), dp(10))
+                    setOnClickListener {
+                        showAllUsageApps = !showAllUsageApps
+                        updateUsageTab()
+                    }
                 }
-                topLine.addView(TextView(this).apply {
-                    text = if (isLive) "$appName (Live)" else appName
+                toggleRow.addView(TextView(this).apply {
+                    text = if (showAllUsageApps) "−" else "+"
+                    textSize = 16f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    background = makeRoundedBox("#7B3FE4", "#7B3FE4", 12)
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                        setMargins(0, 0, dp(12), 0)
+                    }
+                })
+                toggleRow.addView(TextView(this).apply {
+                    text = if (showAllUsageApps) "Hide extra apps" else "Other apps (${extraItems.size})"
                     textSize = 14f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#0F172A"))
+                    setTextColor(Color.parseColor("#181C23"))
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                topLine.addView(TextView(this).apply {
-                    text = "${AppTimeTracker.formatDuration(ms)}  ›"
+                toggleRow.addView(TextView(this).apply {
+                    text = if (showAllUsageApps) "Collapse ▴" else "${AppTimeTracker.formatDuration(otherMs)} ▾"
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#1D4ED8"))
+                    setTextColor(Color.parseColor("#5F6672"))
                 })
-
-                val pkgLine = TextView(this).apply {
-                    text = pkg
-                    textSize = 11f
-                    setTextColor(Color.parseColor("#64748B"))
-                    setPadding(0, dp(2), 0, dp(6))
-                }
-
-                val pct = ((ms * 100f) / maxMs).coerceIn(3f, 100f)
-                val barBg = FrameLayout(this).apply {
-                    background = makeRoundedBox("#E2E8F0", "#E2E8F0", 4)
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6))
-                }
-                val barFill = View(this).apply {
-                    background = makeRoundedBox("#2563EB", "#2563EB", 4)
-                    layoutParams = FrameLayout.LayoutParams(
-                        ((resources.displayMetrics.widthPixels - dp(80)) * (pct / 100f)).toInt().coerceAtLeast(dp(8)),
-                        FrameLayout.LayoutParams.MATCH_PARENT
-                    )
-                }
-                barBg.addView(barFill)
-
-                row.addView(topLine)
-                row.addView(pkgLine)
-                row.addView(barBg)
-
-                val gap = if (index == items.lastIndex) 0 else 8
-                usageListContainer.addView(row, itemMargins(bottomDp = gap))
+                usageListContainer.addView(toggleRow)
             }
+        }
+    }
+
+    private fun createUsageAppRow(
+        pkg: String,
+        ms: Long,
+        maxMs: Long,
+        opens: Int,
+        accentColor: Int
+    ): LinearLayout {
+        val appName = AppTimeTracker.resolveAppName(this, pkg)
+        val isLive = selectedDayOffset == 0 && pkg == AppTimeTracker.getActivePackage()
+        val colorHex = String.format("#%06X", 0xFFFFFF and accentColor)
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = makeRoundedBox("#F8FAFD", "#E4E8F0", 14)
+            setPadding(dp(10), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                startActivity(
+                    Intent(this@MainActivity, AppDetailActivity::class.java).apply {
+                        putExtra(AppDetailActivity.EXTRA_PKG, pkg)
+                        putExtra(AppDetailActivity.EXTRA_OFFSET, selectedDayOffset)
+                    }
+                )
+            }
+        }
+
+        row.addView(buildAppIconView(pkg, appName, colorHex))
+
+        val mid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(12), 0, dp(8), 0)
+            }
+        }
+
+        val topLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(5))
+        }
+        topLine.addView(TextView(this).apply {
+            text = if (isLive) "$appName (Live) • ${opens} opens" else "$appName • ${opens} opens"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        topLine.addView(TextView(this).apply {
+            text = AppTimeTracker.formatDuration(ms)
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+        })
+
+        val pct = (ms.toFloat() / maxMs.toFloat()).coerceIn(0.04f, 1f)
+        val barBg = FrameLayout(this).apply {
+            background = makeRoundedBox("#EEF2F8", "#EEF2F8", 99)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6))
+        }
+        val maxBarWidth = (resources.displayMetrics.widthPixels - dp(156)).coerceAtLeast(dp(60))
+        val barFill = View(this).apply {
+            background = makeRoundedBox(colorHex, colorHex, 99)
+            layoutParams = FrameLayout.LayoutParams(
+                (maxBarWidth * pct).toInt().coerceAtLeast(dp(8)),
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        barBg.addView(barFill)
+
+        mid.addView(topLine)
+        mid.addView(barBg)
+        row.addView(mid)
+
+        row.addView(TextView(this).apply {
+            text = "›"
+            textSize = 16f
+            setTextColor(Color.parseColor("#5F6672"))
+        })
+        return row
+    }
+
+    private fun buildAppIconView(pkg: String, appName: String, fallbackColorHex: String): View {
+        try {
+            val drawable = packageManager.getApplicationIcon(pkg)
+            return ImageView(this).apply {
+                setImageDrawable(drawable)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            }
+        } catch (_: Exception) {
+            val initials = appName.trim().take(2).uppercase(Locale.getDefault()).ifEmpty { "AP" }
+            return TextView(this).apply {
+                text = initials
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = makeRoundedBox(fallbackColorHex, fallbackColorHex, 12)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            }
+        }
+    }
+
+    private fun styleRangePill(btn: Button, selected: Boolean) {
+        val bg = if (selected) "#FFFFFF" else "#EEF2F8"
+        val fg = if (selected) "#1A73E8" else "#5F6672"
+        btn.background = makeRoundedBox(bg, bg, 9)
+        btn.setTextColor(Color.parseColor(fg))
+    }
+
+    private fun formatShortHour(ms: Long): String {
+        val mins = ms / 60000L
+        return if (mins >= 60L) {
+            String.format(Locale.US, "%.1fh", mins / 60f)
+        } else {
+            "${mins}m"
+        }
+    }
+
+    private fun formatBarDate(dateKey: String): String {
+        return try {
+            val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val outFmt = SimpleDateFormat("d MMM", Locale.getDefault())
+            val d = inFmt.parse(dateKey)
+            if (d != null) outFmt.format(d) else dateKey
+        } catch (_: Exception) {
+            dateKey
         }
     }
 

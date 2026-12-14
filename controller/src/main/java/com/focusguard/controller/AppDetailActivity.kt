@@ -7,26 +7,28 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.WindowInsets
-import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class AppDetailActivity : Activity() {
 
     private var pkg: String = ""
-    private var rangeDays: Int = 7
     private var dayOffset: Int = 0
 
     private lateinit var dateText: TextView
-    private lateinit var prevDayBtn: Button
-    private lateinit var nextDayBtn: Button
-    private lateinit var btn7d: Button
-    private lateinit var btn30d: Button
-    private lateinit var kpiText: TextView
-    private lateinit var trendChart: TradingChartView
-    private lateinit var hourlyChart: TradingChartView
+    private lateinit var prevDayBtn: TextView
+    private lateinit var nextDayBtn: TextView
+    private lateinit var totalStatText: TextView
+    private lateinit var opensStatText: TextView
+    private lateinit var avgStatText: TextView
+    private lateinit var sessionsHeaderDate: TextView
     private lateinit var sessionsContainer: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,144 +39,141 @@ class AppDetailActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F1F5F9"))
+            setBackgroundColor(Color.parseColor("#F4F6FB"))
             setPadding(dp(16), dp(14), dp(16), dp(24))
         }
 
-        // Top Bar
+        // Clean Header Bar
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(14))
         }
-        val backBtn = makeSmallBtn("← Back", "#E2E8F0", "#0F172A") { finish() }
-        val titleView = TextView(this).apply {
-            text = appName
-            textSize = 19f
+
+        val backBtn = TextView(this).apply {
+            text = "←"
+            textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0F172A"))
-            setPadding(dp(12), 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setTextColor(Color.parseColor("#181C23"))
+            gravity = Gravity.CENTER
+            background = makeBox("#FFFFFF", "#E4E8F0", 99)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply {
+                setMargins(0, 0, dp(10), 0)
+            }
+            setOnClickListener { finish() }
         }
+
+        val iconView = buildAppIconView(pkg, appName)
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(10), 0, 0, 0)
+            }
+        }
+        titleCol.addView(TextView(this).apply {
+            text = appName
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+            maxLines = 1
+        })
+
         topBar.addView(backBtn)
-        topBar.addView(titleView)
+        topBar.addView(iconView)
+        topBar.addView(titleCol)
         root.addView(topBar)
 
-        // Date Navigator Card
-        val dateCard = makeCard()
-        dateText = TextView(this).apply {
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0F172A"))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(8))
-        }
-        val navRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        prevDayBtn = makeSmallBtn("< Prev Day", "#E2E8F0", "#0F172A") {
-            if (dayOffset < 29) {
-                dayOffset++
-                render()
-            }
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(0, 0, dp(6), 0)
-            }
-        }
-        nextDayBtn = makeSmallBtn("Next Day >", "#E2E8F0", "#0F172A") {
-            if (dayOffset > 0) {
-                dayOffset--
-                render()
-            }
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(dp(6), 0, 0, 0)
-            }
-        }
-        navRow.addView(prevDayBtn)
-        navRow.addView(nextDayBtn)
-        dateCard.addView(dateText)
-        dateCard.addView(navRow)
-        root.addView(dateCard, cardMargins())
-
-        // Trading Trend Card (7D / 30D)
-        val trendCard = makeCard()
-        val headerRow = LinearLayout(this).apply {
+        // Compact Date Navigator Pill Row
+        val dateRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(8))
+            background = makeBox("#FFFFFF", "#E4E8F0", 16)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        headerRow.addView(TextView(this).apply {
-            text = "Usage Trend"
+        prevDayBtn = TextView(this).apply {
+            text = "‹"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+            gravity = Gravity.CENTER
+            background = makeBox("#EEF2F8", "#EEF2F8", 99)
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            setOnClickListener {
+                if (dayOffset < 29) {
+                    dayOffset++
+                    render()
+                }
+            }
+        }
+        dateText = TextView(this).apply {
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#1A73E8"))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        nextDayBtn = TextView(this).apply {
+            text = "›"
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+            gravity = Gravity.CENTER
+            background = makeBox("#EEF2F8", "#EEF2F8", 99)
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            setOnClickListener {
+                if (dayOffset > 0) {
+                    dayOffset--
+                    render()
+                }
+            }
+        }
+        dateRow.addView(prevDayBtn)
+        dateRow.addView(dateText)
+        dateRow.addView(nextDayBtn)
+        root.addView(dateRow, cardMargins(14))
+
+        // 3 Stat Cards Row
+        val statsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val totalCard = makeStatCard("Total time") { totalStatText = it }
+        val opensCard = makeStatCard("Opens") { opensStatText = it }
+        val avgCard = makeStatCard("Avg session") { avgStatText = it }
+
+        statsRow.addView(totalCard, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(0, 0, dp(8), 0)
+        })
+        statsRow.addView(opensCard, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(0, 0, dp(8), 0)
+        })
+        statsRow.addView(avgCard, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(statsRow, cardMargins(16))
+
+        // Usage Sessions Header
+        val sessHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(10))
+        }
+        sessHeader.addView(TextView(this).apply {
+            text = "Usage Sessions"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0F172A"))
+            setTextColor(Color.parseColor("#181C23"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        btn7d = makeSmallBtn("7D", "#2563EB", "#FFFFFF") {
-            rangeDays = 7
-            render()
-        }.apply {
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+        sessionsHeaderDate = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor("#5F6672"))
         }
-        btn30d = makeSmallBtn("30D", "#E2E8F0", "#0F172A") {
-            rangeDays = 30
-            render()
-        }.apply {
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-        }
-        headerRow.addView(btn7d, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, 0, dp(6), 0) })
-        headerRow.addView(btn30d)
+        sessHeader.addView(sessionsHeaderDate)
+        root.addView(sessHeader)
 
-        kpiText = TextView(this).apply {
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#1E3A8A"))
-            setPadding(0, 0, 0, dp(8))
-        }
-        trendChart = TradingChartView(this) { idx, _ ->
-            dayOffset = (rangeDays - 1 - idx).coerceIn(0, 29)
-            render()
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(180))
-        }
-        trendCard.addView(headerRow)
-        trendCard.addView(kpiText)
-        trendCard.addView(trendChart)
-        root.addView(trendCard, cardMargins())
-
-        // 24-Hour Activity Graph Card
-        val hourlyCard = makeCard()
-        hourlyCard.addView(TextView(this).apply {
-            text = "Hourly Activity (Selected Day)"
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0F172A"))
-            setPadding(0, 0, 0, dp(8))
-        })
-        hourlyChart = TradingChartView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(140))
-        }
-        hourlyCard.addView(hourlyChart)
-        root.addView(hourlyCard, cardMargins())
-
-        // Exact Sessions for this app on selected day
-        val sessCard = makeCard()
-        sessCard.addView(TextView(this).apply {
-            text = "Sessions"
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0F172A"))
-            setPadding(0, 0, 0, dp(8))
-        })
         sessionsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        sessCard.addView(sessionsContainer)
-        root.addView(sessCard, cardMargins(bottomDp = 0))
+        root.addView(sessionsContainer)
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#F1F5F9"))
+            setBackgroundColor(Color.parseColor("#F4F6FB"))
             isFillViewport = true
             addView(root)
         }
@@ -205,89 +204,129 @@ class AppDetailActivity : Activity() {
     private fun render() {
         val selectedKey = AppTimeTracker.dateKeyForOffset(dayOffset)
         dateText.text = AppTimeTracker.formatDateHeader(dayOffset)
+        sessionsHeaderDate.text = formatShortDate(selectedKey)
 
-        prevDayBtn.isEnabled = dayOffset < 29
-        prevDayBtn.alpha = if (dayOffset < 29) 1f else 0.45f
-        nextDayBtn.isEnabled = dayOffset > 0
-        nextDayBtn.alpha = if (dayOffset > 0) 1f else 0.45f
+        prevDayBtn.alpha = if (dayOffset < 29) 1f else 0.35f
+        nextDayBtn.alpha = if (dayOffset > 0) 1f else 0.35f
 
-        styleRangeBtn(btn7d, rangeDays == 7)
-        styleRangeBtn(btn30d, rangeDays == 30)
-
-        val trendData = AppTimeTracker.getLastNDaysSummary(this, rangeDays, pkg)
-        val rangeTotal = trendData.sumOf { it.totalMs }
         val dayTotal = AppTimeTracker.getUsageForDay(this, selectedKey)
             .firstOrNull { it.first == pkg }?.second ?: 0L
-        kpiText.text =
-            "Selected Day: ${AppTimeTracker.formatDuration(dayTotal)}  •  ${rangeDays}D Total: ${AppTimeTracker.formatDuration(rangeTotal)}"
-        trendChart.setData(trendData, selectedKey, useBarMode = false)
-
-        val hourlyData = AppTimeTracker.getHourlySummaryForApp(this, pkg, selectedKey)
-        hourlyChart.setData(hourlyData, "", useBarMode = true)
-
         val sessions = AppTimeTracker.getSessionsForDay(this, selectedKey, pkg)
+
+        totalStatText.text = AppTimeTracker.formatDuration(dayTotal)
+        opensStatText.text = sessions.size.toString()
+        val avgMs = if (sessions.isNotEmpty()) dayTotal / sessions.size.toLong() else 0L
+        avgStatText.text = AppTimeTracker.formatDuration(avgMs)
+
         sessionsContainer.removeAllViews()
         if (sessions.isEmpty()) {
-            sessionsContainer.addView(TextView(this).apply {
-                text = "No sessions recorded on this day."
+            val emptyCard = LinearLayout(this).apply {
+                background = makeBox("#FFFFFF", "#E4E8F0", 16)
+                setPadding(dp(16), dp(18), dp(16), dp(18))
+            }
+            emptyCard.addView(TextView(this).apply {
+                text = "No usage sessions recorded on this day."
                 textSize = 13f
-                setTextColor(Color.parseColor("#64748B"))
+                setTextColor(Color.parseColor("#5F6672"))
             })
+            sessionsContainer.addView(emptyCard)
         } else {
+            val timeFmt = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
             for ((index, s) in sessions.withIndex()) {
-                val row = LinearLayout(this).apply {
+                val card = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = makeBox("#F8FAFC", "#E2E8F0", 8)
-                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                    background = makeBox("#FFFFFF", "#E4E8F0", 16)
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
                 }
-                row.addView(TextView(this).apply {
-                    text = AppTimeTracker.formatTimeRange(s.startWallMs, s.endWallMs)
-                    textSize = 13f
-                    setTextColor(Color.parseColor("#334155"))
+
+                val leftCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                row.addView(TextView(this).apply {
-                    text = AppTimeTracker.formatDuration(s.durationMs)
+                }
+                leftCol.addView(TextView(this).apply {
+                    text = "${timeFmt.format(Date(s.startWallMs))} – ${timeFmt.format(Date(s.endWallMs))}"
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#1D4ED8"))
+                    setTextColor(Color.parseColor("#181C23"))
                 })
-                val gap = if (index == sessions.lastIndex) 0 else 6
-                sessionsContainer.addView(row, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, dp(gap)) })
+                leftCol.addView(TextView(this).apply {
+                    text = "Session ${sessions.size - index}"
+                    textSize = 11.5f
+                    setTextColor(Color.parseColor("#5F6672"))
+                    setPadding(0, dp(2), 0, 0)
+                })
+
+                val durBadge = TextView(this).apply {
+                    text = AppTimeTracker.formatDuration(s.durationMs)
+                    textSize = 12.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#1A73E8"))
+                    background = makeBox("#E3EDFD", "#E3EDFD", 99)
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                }
+
+                card.addView(leftCol)
+                card.addView(durBadge)
+
+                val gap = if (index == sessions.lastIndex) 0 else 10
+                sessionsContainer.addView(card, cardMargins(gap))
             }
         }
     }
 
-    private fun styleRangeBtn(btn: Button, selected: Boolean) {
-        val bg = if (selected) "#2563EB" else "#E2E8F0"
-        val fg = if (selected) "#FFFFFF" else "#0F172A"
-        btn.background = makeBox(bg, bg, 8)
-        btn.setTextColor(Color.parseColor(fg))
+    private fun makeStatCard(label: String, bindValue: (TextView) -> Unit): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = makeBox("#FFFFFF", "#E4E8F0", 16)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+        }
+        val valueView = TextView(this).apply {
+            textSize = 14.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#181C23"))
+            setPadding(0, 0, 0, dp(2))
+        }
+        bindValue(valueView)
+        card.addView(valueView)
+        card.addView(TextView(this).apply {
+            text = label
+            textSize = 11f
+            setTextColor(Color.parseColor("#5F6672"))
+        })
+        return card
     }
 
-    private fun makeSmallBtn(label: String, bg: String, fg: String, onClick: () -> Unit): Button {
-        return Button(this).apply {
-            text = label
-            isAllCaps = false
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(fg))
-            background = makeBox(bg, bg, 10)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            stateListAnimator = null
-            setOnClickListener { onClick() }
+    private fun buildAppIconView(pkg: String, appName: String): View {
+        try {
+            val drawable = packageManager.getApplicationIcon(pkg)
+            return ImageView(this).apply {
+                setImageDrawable(drawable)
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            }
+        } catch (_: Exception) {
+            val initials = appName.trim().take(2).uppercase(Locale.getDefault()).ifEmpty { "AP" }
+            return TextView(this).apply {
+                text = initials
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = makeBox("#1A73E8", "#1A73E8", 11)
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            }
         }
     }
 
-    private fun makeCard(): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = makeBox("#FFFFFF", "#E2E8F0", 14)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+    private fun formatShortDate(dateKey: String): String {
+        return try {
+            val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val outFmt = SimpleDateFormat("d MMM", Locale.getDefault())
+            val d = inFmt.parse(dateKey)
+            if (d != null) outFmt.format(d) else dateKey
+        } catch (_: Exception) {
+            dateKey
         }
     }
 
