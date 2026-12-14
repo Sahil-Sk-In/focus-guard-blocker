@@ -1,4 +1,4 @@
-name: Build FocusGuard Release APKs
+name: Build FocusGuard Controller APK
 
 on:
   push:
@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      include_stubs:
+        description: "Also build stub APKs"
+        required: false
+        default: "false"
+        type: boolean
 
 permissions:
   contents: write
@@ -47,18 +53,24 @@ jobs:
           echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Build signed Release APKs
-        run: gradle :controller:assembleRelease :stub:assembleRelease --no-daemon
+      - name: Build signed Controller APK
+        run: gradle :controller:assembleRelease --no-daemon
+
+      - name: Build Stub APKs (optional)
+        if: ${{ inputs.include_stubs == true }}
+        run: gradle :stub:assembleRelease --no-daemon
 
       - name: Collect APKs
         run: |
           mkdir -p dist
           cp controller/build/outputs/apk/release/*.apk dist/focusguard-controller.apk
-          cp stub/build/outputs/apk/instagram/release/*.apk dist/stub-instagram.apk
-          cp stub/build/outputs/apk/freefire/release/*.apk dist/stub-freefire.apk
-          cp stub/build/outputs/apk/freefiremax/release/*.apk dist/stub-freefiremax.apk
-          cp stub/build/outputs/apk/freefireindia/release/*.apk dist/stub-freefireindia.apk
-          cp stub/build/outputs/apk/venice/release/*.apk dist/stub-venice.apk
+          if [ "${{ inputs.include_stubs }}" = "true" ]; then
+            cp stub/build/outputs/apk/instagram/release/*.apk dist/stub-instagram.apk
+            cp stub/build/outputs/apk/freefire/release/*.apk dist/stub-freefire.apk
+            cp stub/build/outputs/apk/freefiremax/release/*.apk dist/stub-freefiremax.apk
+            cp stub/build/outputs/apk/freefireindia/release/*.apk dist/stub-freefireindia.apk
+            cp stub/build/outputs/apk/venice/release/*.apk dist/stub-venice.apk
+          fi
           ls -lh dist/
 
       - name: Upload APK Artifacts
