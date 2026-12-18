@@ -90,7 +90,6 @@ class MainActivity : Activity() {
 
     // Shield tab
     private lateinit var enableAllButton: Button
-    private lateinit var fixBankingDevBtn: Button
     private lateinit var appsSwitch: Switch
     private lateinit var appsSubText: TextView
     private lateinit var browserSwitch: Switch
@@ -248,23 +247,8 @@ class MainActivity : Activity() {
             Toast.makeText(this, "All policies enabled & locked", Toast.LENGTH_SHORT).show()
             refreshUi()
         }
-        fixBankingDevBtn = makeStyledButton(
-            label = "Unlock Developer Options (Fix Banking Apps)",
-            bgColor = "#0F766E",
-            textColor = "#FFFFFF"
-        ) {
-            LockManager.unlockDeveloperOptionsForBanking(this)
-            Toast.makeText(
-                this,
-                "Developer Options unlocked. Go to Settings and turn Developer Options OFF.",
-                Toast.LENGTH_LONG
-            ).show()
-            startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-            refreshUi()
-        }
         infoCard.addView(statusDetailText)
-        infoCard.addView(enableAllButton, itemMargins())
-        infoCard.addView(fixBankingDevBtn)
+        infoCard.addView(enableAllButton)
         col.addView(infoCard, cardMargins())
 
         val togglesCard = makeCard()
@@ -295,7 +279,7 @@ class MainActivity : Activity() {
 
         val hardeningRow = makeToggleRow(
             title = "System Hardening",
-            subtitle = "Lock ADB, Date/Time & Safe Boot"
+            subtitle = "Lock Date/Time & Safe Boot"
         )
         hardeningSwitch = hardeningRow.first
         togglesCard.addView(hardeningRow.third, itemMargins(bottomDp = 0))
@@ -732,6 +716,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        LockManager.unlockDeveloperOptionsForBanking(this)
         refreshUi()
         if (currentTab == 1) {
             uiHandler.removeCallbacks(usageTicker)
@@ -764,7 +749,6 @@ class MainActivity : Activity() {
         }
 
         setButtonEnabled(enableAllButton, isOwner)
-        setButtonEnabled(fixBankingDevBtn, isOwner)
 
         var installedCount = 0
         var hiddenCount = 0
@@ -801,8 +785,7 @@ class MainActivity : Activity() {
         dnsSubText.text = "Current: $currentDns"
 
         val hardeningEnabled = isOwner &&
-            (restrictions?.getBoolean(UserManager.DISALLOW_DEBUGGING_FEATURES, false) == true) &&
-            (restrictions.getBoolean(UserManager.DISALLOW_SAFE_BOOT, false))
+            (restrictions?.getBoolean(UserManager.DISALLOW_SAFE_BOOT, false) == true)
 
         // Enabling is instant; disabling requires 7-day unlock request in Unlock tab
         bindPolicySwitch(appsSwitch, appsEnabled, isOwner) {

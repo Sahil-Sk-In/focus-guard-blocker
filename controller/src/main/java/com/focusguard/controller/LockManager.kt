@@ -113,14 +113,7 @@ object LockManager {
 
         if (enable) {
             dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
-            val devEnabled = android.provider.Settings.Global.getInt(
-                context.contentResolver,
-                android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
-                0
-            ) == 1
-            if (!devEnabled) {
-                dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
-            }
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
             }
