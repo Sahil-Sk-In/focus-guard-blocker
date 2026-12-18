@@ -90,6 +90,7 @@ class MainActivity : Activity() {
 
     // Shield tab
     private lateinit var enableAllButton: Button
+    private lateinit var fixBankingDevBtn: Button
     private lateinit var appsSwitch: Switch
     private lateinit var appsSubText: TextView
     private lateinit var browserSwitch: Switch
@@ -247,8 +248,23 @@ class MainActivity : Activity() {
             Toast.makeText(this, "All policies enabled & locked", Toast.LENGTH_SHORT).show()
             refreshUi()
         }
+        fixBankingDevBtn = makeStyledButton(
+            label = "Unlock Developer Options (Fix Banking Apps)",
+            bgColor = "#0F766E",
+            textColor = "#FFFFFF"
+        ) {
+            LockManager.unlockDeveloperOptionsForBanking(this)
+            Toast.makeText(
+                this,
+                "Developer Options unlocked. Go to Settings and turn Developer Options OFF.",
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            refreshUi()
+        }
         infoCard.addView(statusDetailText)
-        infoCard.addView(enableAllButton)
+        infoCard.addView(enableAllButton, itemMargins())
+        infoCard.addView(fixBankingDevBtn)
         col.addView(infoCard, cardMargins())
 
         val togglesCard = makeCard()
@@ -748,6 +764,7 @@ class MainActivity : Activity() {
         }
 
         setButtonEnabled(enableAllButton, isOwner)
+        setButtonEnabled(fixBankingDevBtn, isOwner)
 
         var installedCount = 0
         var hiddenCount = 0

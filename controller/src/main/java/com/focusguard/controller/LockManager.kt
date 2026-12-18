@@ -113,7 +113,14 @@ object LockManager {
 
         if (enable) {
             dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
-            dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+            val devEnabled = android.provider.Settings.Global.getInt(
+                context.contentResolver,
+                android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
+                0
+            ) == 1
+            if (!devEnabled) {
+                dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
             }
@@ -128,6 +135,17 @@ object LockManager {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
             }
+        }
+    }
+
+    fun unlockDeveloperOptionsForBanking(context: Context) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(context.packageName)) return
+        val admin = FocusAdminReceiver.getComponentName(context)
+        dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+        try {
+            dpm.setGlobalSetting(admin, android.provider.Settings.Global.ADB_ENABLED, "0")
+        } catch (_: Exception) {
         }
     }
 
