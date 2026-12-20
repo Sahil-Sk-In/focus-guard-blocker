@@ -155,6 +155,36 @@ object LockManager {
         }
     }
 
+    fun instantUnlockPoliciesAndStubs(context: Context) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(context.packageName)) return
+        val admin = FocusAdminReceiver.getComponentName(context)
+
+        applyTargetAppsPolicy(context, false)
+        applyBrowserPolicies(context, false)
+        applySystemHardening(context, false)
+        dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        }
+    }
+
+    fun uninstallPackage(context: Context, pkg: String) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(context.packageName)) return
+        val admin = FocusAdminReceiver.getComponentName(context)
+        dpm.setApplicationHidden(admin, pkg, false)
+        dpm.setUninstallBlocked(admin, pkg, false)
+
+        val callbackIntent = android.app.PendingIntent.getBroadcast(
+            context,
+            pkg.hashCode(),
+            android.content.Intent("com.focusguard.controller.UNINSTALL_COMPLETE").setPackage(context.packageName),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        context.packageManager.packageInstaller.uninstall(pkg, callbackIntent.intentSender)
+    }
+
     @Suppress("DEPRECATION")
     fun executePendingUnlock(context: Context): Boolean {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
