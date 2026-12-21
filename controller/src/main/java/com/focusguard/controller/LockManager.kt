@@ -145,14 +145,12 @@ object LockManager {
     fun enableAllProtections(context: Context) {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(context.packageName)) return
-        val admin = FocusAdminReceiver.getComponentName(context)
 
         applyTargetAppsPolicy(context, true)
         applyBrowserPolicies(context, true)
         applySystemHardening(context, true)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
-        }
+        // Private DNS is NOT locked automatically here so the user can configure it in Settings first,
+        // then lock it manually via the 'Lock Private DNS Setting' toggle.
     }
 
     fun instantUnlockPoliciesAndStubs(context: Context) {

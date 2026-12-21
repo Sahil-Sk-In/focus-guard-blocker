@@ -252,7 +252,7 @@ class MainActivity : Activity() {
         col.addView(infoCard, cardMargins())
 
         val togglesCard = makeCard()
-        togglesCard.addView(makeSectionTitle("Active Policies"))
+        togglesCard.addView(makeSectionTitle("Active Policies (7-Day Wait to Disable)"))
 
         val appsRow = makeToggleRow(
             title = "Restricted Applications",
@@ -358,7 +358,7 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val unlockCard = makeCard(borderColor = "#FCA5A5", bgColor = "#FFFBFB")
-        unlockCard.addView(makeSectionTitle("Policy & Admin Unlock", color = "#991B1B"))
+        unlockCard.addView(makeSectionTitle("7-Day Sensitive Unlock", color = "#991B1B"))
 
         unlockStatusText = TextView(this).apply {
             textSize = 13f
@@ -369,21 +369,10 @@ class MainActivity : Activity() {
         }
 
         requestPolicyUnlockButton = makeStyledButton(
-            label = "Instant Unlock Policies & Stubs",
-            bgColor = "#0F766E",
+            label = "Request Policy Unlock (7-Day Wait)",
+            bgColor = "#D97706",
             textColor = "#FFFFFF"
-        ) {
-            AlertDialog.Builder(this)
-                .setTitle("Unlock Policies & Stubs?")
-                .setMessage("All app restrictions, hidden stubs, browser policies, and DNS locks will be unlocked immediately so you can uninstall stubs.")
-                .setPositiveButton("Unlock Now") { _, _ ->
-                    LockManager.instantUnlockPoliciesAndStubs(this)
-                    Toast.makeText(this, "Policies & stubs unlocked", Toast.LENGTH_SHORT).show()
-                    refreshUi()
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
+        ) { openRequestReasonDialog("policies") }
 
         requestOwnerRemoveButton = makeStyledButton(
             label = "Request Remove Device Owner (7-Day Wait)",
@@ -798,50 +787,32 @@ class MainActivity : Activity() {
         val hardeningEnabled = isOwner &&
             (restrictions?.getBoolean(UserManager.DISALLOW_SAFE_BOOT, false) == true)
 
-        // Enabling or disabling policies works immediately with confirmation when turning off
-        bindPolicySwitch(appsSwitch, appsEnabled, isOwner, onEnable = {
+        // Enabling is instant; disabling requires 7-day unlock request in Unlock tab
+        bindPolicySwitch(appsSwitch, appsEnabled, isOwner) {
             LockManager.applyTargetAppsPolicy(this, true)
             refreshUi()
-        }, onDisable = {
-            LockManager.applyTargetAppsPolicy(this, false)
-            Toast.makeText(this, "App & stub restrictions unlocked", Toast.LENGTH_SHORT).show()
-            refreshUi()
-        })
-        bindPolicySwitch(browserSwitch, browserEnabled, isOwner, onEnable = {
+        }
+        bindPolicySwitch(browserSwitch, browserEnabled, isOwner) {
             LockManager.applyBrowserPolicies(this, true)
             Toast.makeText(this, "Browser content policy enabled", Toast.LENGTH_SHORT).show()
             refreshUi()
-        }, onDisable = {
-            LockManager.applyBrowserPolicies(this, false)
-            Toast.makeText(this, "Browser policy disabled", Toast.LENGTH_SHORT).show()
-            refreshUi()
-        })
+        }
         bindPolicySwitch(
             dnsLockSwitch,
             dnsLocked,
-            isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
-            onEnable = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
-                    refreshUi()
-                }
-            },
-            onDisable = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
-                    refreshUi()
-                }
+            isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+                Toast.makeText(this, "Private DNS setting locked", Toast.LENGTH_SHORT).show()
+                refreshUi()
             }
-        )
-        bindPolicySwitch(hardeningSwitch, hardeningEnabled, isOwner, onEnable = {
+        }
+        bindPolicySwitch(hardeningSwitch, hardeningEnabled, isOwner) {
             LockManager.applySystemHardening(this, true)
             Toast.makeText(this, "Date/Time & Safe Boot locked", Toast.LENGTH_SHORT).show()
             refreshUi()
-        }, onDisable = {
-            LockManager.applySystemHardening(this, false)
-            Toast.makeText(this, "System hardening disabled", Toast.LENGTH_SHORT).show()
-            refreshUi()
-        })
+        }
 
         setButtonEnabled(addSitesButton, isOwner)
         customSitesInput.isEnabled = isOwner
@@ -1207,23 +1178,17 @@ class MainActivity : Activity() {
         sw: Switch,
         isCurrentlyOn: Boolean,
         isOwner: Boolean,
-        onEnable: () -> Unit,
-        onDisable: () -> Unit
+        onEnable: () -> Unit
     ) {
         sw.setOnCheckedChangeListener(null)
         sw.isChecked = isCurrentlyOn
-        sw.isEnabled = isOwner
+        // Once ON, cannot be turned off directly — must use 7-day Unlock tab
+        sw.isEnabled = isOwner && !isCurrentlyOn
         sw.setOnCheckedChangeListener { _, checked ->
             if (checked) {
                 onEnable()
             } else {
-                AlertDialog.Builder(this)
-                    .setTitle("Disable Policy?")
-                    .setMessage("Are you sure you want to turn this policy off?")
-                    .setPositiveButton("Turn Off") { _, _ -> onDisable() }
-                    .setNegativeButton("Cancel") { _, _ -> refreshUi() }
-                    .setOnCancelListener { refreshUi() }
-                    .show()
+                refreshUi()
             }
         }
     }
@@ -1245,7 +1210,7 @@ class MainActivity : Activity() {
 
         if (readyAt == 0L) {
             unlockStatusText.text =
-                "Policies & stubs can be unlocked instantly below. Removing Device Owner still requires a 7-day wait."
+                "No unlock request active. Any sensitive change requires a 7-day waiting period."
             requestPolicyUnlockButton.visibility = View.VISIBLE
             requestOwnerRemoveButton.visibility = View.VISIBLE
             setButtonEnabled(requestPolicyUnlockButton, true)
@@ -1261,8 +1226,7 @@ class MainActivity : Activity() {
             val label = if (type == "owner") "Remove Device Owner" else "Policy Unlock"
             unlockStatusText.text =
                 "Pending: $label\nRemaining: ${d}d ${h}h ${m}m\nReady at: $readyFmt"
-            requestPolicyUnlockButton.visibility = View.VISIBLE
-            setButtonEnabled(requestPolicyUnlockButton, true)
+            requestPolicyUnlockButton.visibility = View.GONE
             requestOwnerRemoveButton.visibility = View.GONE
             confirmUnlockButton.visibility = View.VISIBLE
             confirmUnlockButton.text = "Confirm ($d d $h h remaining)"
@@ -1328,7 +1292,9 @@ class MainActivity : Activity() {
             }
             row.addView(nameView)
             row.addView(pillView)
-            if (installed && isOwner) {
+            val appsLocked = LockManager.prefs(this).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false) ||
+                (isOwner && dpm.isApplicationHidden(admin, pkg))
+            if (installed && isOwner && !appsLocked) {
                 val delBtn = makeStyledButton("Delete", "#FEE2E2", "#991B1B") {
                     AlertDialog.Builder(this)
                         .setTitle("Uninstall $label?")
