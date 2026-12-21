@@ -25,6 +25,7 @@ class PackageMonitorReceiver : BroadcastReceiver() {
 
         val isTarget = LockManager.targetPackages.any { it.first == pkg } ||
             pkg in ProtectionManager.autoRemoveDistractionPackages
+        val isCustomPkg = pkg in LockManager.getCustomBlockedPackages(context)
         val appsLockOn = LockManager.prefs(context).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false)
         val isBypassBrowser = pkg in ProtectionManager.bypassBrowserPackages ||
             ProtectionManager.isBrowserPackage(context, pkg)
@@ -33,65 +34,59 @@ class PackageMonitorReceiver : BroadcastReceiver() {
                 dpm.getApplicationRestrictions(admin, bPkg).getBoolean("ForceGoogleSafeSearch", false)
         }
 
-        val shouldBlock = (isTarget && appsLockOn) || (isBypassBrowser && browserLockOn)
+        val shouldBlock = isCustomPkg || (isTarget && appsLockOn) || (isBypassBrowser && browserLockOn)
         if (!shouldBlock) return
 
-        val appLabel = AppTimeTracker.resolveAppName(context, pkg)
-        dpm.setApplicationHidden(admin, pkg, true)
-
-        val callbackIntent = PendingIntent.getBroadcast(
-            context,
-            pkg.hashCode(),
-            Intent("com.focusguard.controller.UNINSTALL_COMPLETE").setPackage(context.packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        context.packageManager.packageInstaller.uninstall(pkg, callbackIntent.intentSender)
-
-        val reason = if (isBypassBrowser && !isTarget) "Blocked bypass browser installed" else "Blocked distraction app installed"
-        LockManager.appendReasonLog(context, "Auto-Removed: $appLabel", "$pkg ($reason)")
-        showBlockedNotification(context, appLabel, pkg)
+        val reason = when {
+            isCustomPkg -> "Custom blocked package installed"
+            isBypassBrowser && !isTarget -> "Blocked bypass browser installed"
+            else -> "Blocked distraction app installed"
+        }
+        ProtectionManager.enforcePackageBlockAndUninstall(context, pkg, reason)
     }
 
-    private fun showBlockedNotification(context: Context, appLabel: String, pkg: String) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "focusguard_alerts"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "FocusGuard Protection Alerts",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Alerts when blocked apps or browsers are automatically removed"
+    companion object {
+        fun showBlockedNotification(context: Context, appLabel: String, pkg: String) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channelId = "focusguard_alerts"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    channelId,
+                    "FocusGuard Protection Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Alerts when blocked apps or browsers are automatically removed"
+                }
+                nm.createNotificationChannel(channel)
             }
-            nm.createNotificationChannel(channel)
-        }
 
-        val openAppIntent = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(context, channelId)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(context)
-        }
-
-        val notification = builder
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Blocked App Auto-Removed")
-            .setContentText("$appLabel was blocked and uninstalled automatically.")
-            .setStyle(
-                Notification.BigTextStyle()
-                    .bigText("$appLabel ($pkg) was detected on install and automatically removed by FocusGuard.")
+            val openAppIntent = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            .setContentIntent(openAppIntent)
-            .setAutoCancel(true)
-            .build()
 
-        nm.notify(pkg.hashCode(), notification)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, channelId)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+
+            val notification = builder
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Blocked App Auto-Removed / Locked")
+                .setContentText("$appLabel was uninstalled or hidden & locked.")
+                .setStyle(
+                    Notification.BigTextStyle()
+                        .bigText("$appLabel ($pkg) was blocked by FocusGuard (uninstalled, or hidden & suspended fallback).")
+                )
+                .setContentIntent(openAppIntent)
+                .setAutoCancel(true)
+                .build()
+
+            nm.notify(pkg.hashCode(), notification)
+        }
     }
 }

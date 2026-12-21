@@ -89,6 +89,16 @@ class UsageTrackerService : AccessibilityService() {
             return true
         }
 
+        if (pkg in LockManager.getCustomBlockedPackages(this) ||
+            (pkg in ProtectionManager.autoRemoveDistractionPackages &&
+                LockManager.prefs(this).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false))
+        ) {
+            AppTimeTracker.stopActiveSession(this)
+            ProtectionManager.enforcePackageBlockAndUninstall(this, pkg, "Runtime block fallback")
+            LockOverlayHelper.showLockBox(this, LockOverlayHelper.MODE_LIMIT, pkg)
+            return true
+        }
+
         if (ProtectionManager.isBedtimeActiveNow(this) &&
             ProtectionManager.isBlockedDuringBedtime(this, pkg)
         ) {

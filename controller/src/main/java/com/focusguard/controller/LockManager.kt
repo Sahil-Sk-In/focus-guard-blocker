@@ -39,15 +39,113 @@ object LockManager {
         "bard.google.com",
         "aistudio.google.com",
         "grok.com",
-        "x.ai"
+        "x.ai",
+        "qwen.ai",
+        "chat.qwen.ai",
+        "deepseek.com",
+        "chat.deepseek.com",
+        "character.ai",
+        "chai.ml",
+        "janitorai.com",
+        "spicychat.ai",
+        "crushon.ai",
+        "replika.com",
+        "kindroid.ai",
+        "nomi.ai",
+        "dopple.ai",
+        "talkieai.com",
+        "polybuzz.ai",
+        "kimi.moonshot.cn",
+        "kimi.ai",
+        "chat.mistral.ai"
     )
 
     private const val PREFS_NAME = "focus_guard_prefs"
     const val KEY_CUSTOM_SITES = "custom_blocked_sites"
+    const val KEY_CUSTOM_PACKAGES = "custom_blocked_packages"
     const val KEY_REMOVAL_HISTORY = "removal_history"
     const val KEY_APPS_LOCK_ENABLED = "apps_lock_enabled"
     const val KEY_UNLOCK_READY_AT = "unlock_ready_at"
     const val KEY_UNLOCK_TYPE = "unlock_type" // "policies" or "owner"
+    private const val KEY_DOMAIN_UNLOCK_PREFIX = "domain_unlock_at_"
+    private const val KEY_PKG_UNLOCK_PREFIX = "pkg_unlock_at_"
+
+    fun getDefaultBlockedDomains(): List<String> = defaultBlockedDomains
+
+    fun getCustomBlockedDomains(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_CUSTOM_SITES, "") ?: ""
+        return raw.split(",", "\n", " ")
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() && !it.contains("\"") && !it.contains("\\") }
+            .distinct()
+    }
+
+    fun addCustomBlockedDomains(context: Context, domains: List<String>) {
+        val cleaned = domains.map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() && !it.contains("\"") && !it.contains("\\") }
+        val combined = (getCustomBlockedDomains(context) + cleaned).distinct()
+        prefs(context).edit().putString(KEY_CUSTOM_SITES, combined.joinToString(",")).apply()
+    }
+
+    fun getCustomBlockedPackages(context: Context): List<String> {
+        val raw = prefs(context).getString(KEY_CUSTOM_PACKAGES, "") ?: ""
+        return raw.split(",", "\n", " ")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    fun addCustomBlockedPackages(context: Context, pkgs: List<String>) {
+        val cleaned = pkgs.map { it.trim() }.filter { it.isNotEmpty() && it != context.packageName }
+        val combined = (getCustomBlockedPackages(context) + cleaned).distinct()
+        prefs(context).edit().putString(KEY_CUSTOM_PACKAGES, combined.joinToString(",")).apply()
+    }
+
+    fun requestRemoveCustomItem(context: Context, isDomain: Boolean, item: String, reason: String) {
+        val key = (if (isDomain) KEY_DOMAIN_UNLOCK_PREFIX else KEY_PKG_UNLOCK_PREFIX) + item
+        prefs(context).edit().putLong(key, System.currentTimeMillis() + COOLDOWN_MS).apply()
+        val label = if (isDomain) "Requested Remove Domain: $item" else "Requested Remove Package: $item"
+        appendReasonLog(context, label, reason)
+    }
+
+    fun getRemoveItemReadyAt(context: Context, isDomain: Boolean, item: String): Long {
+        val key = (if (isDomain) KEY_DOMAIN_UNLOCK_PREFIX else KEY_PKG_UNLOCK_PREFIX) + item
+        return prefs(context).getLong(key, 0L)
+    }
+
+    fun cancelRemoveItemRequest(context: Context, isDomain: Boolean, item: String) {
+        val key = (if (isDomain) KEY_DOMAIN_UNLOCK_PREFIX else KEY_PKG_UNLOCK_PREFIX) + item
+        prefs(context).edit().remove(key).apply()
+    }
+
+    fun executeRemoveCustomItem(context: Context, isDomain: Boolean, item: String): Boolean {
+        val readyAt = getRemoveItemReadyAt(context, isDomain, item)
+        if (readyAt <= 0L || System.currentTimeMillis() < readyAt) return false
+        val key = (if (isDomain) KEY_DOMAIN_UNLOCK_PREFIX else KEY_PKG_UNLOCK_PREFIX) + item
+        if (isDomain) {
+            val remaining = getCustomBlockedDomains(context).filter { it != item }
+            prefs(context).edit()
+                .putString(KEY_CUSTOM_SITES, remaining.joinToString(","))
+                .remove(key)
+                .apply()
+            applyBrowserPolicies(context, true)
+        } else {
+            val remaining = getCustomBlockedPackages(context).filter { it != item }
+            prefs(context).edit()
+                .putString(KEY_CUSTOM_PACKAGES, remaining.joinToString(","))
+                .remove(key)
+                .apply()
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            if (dpm.isDeviceOwnerApp(context.packageName)) {
+                val admin = FocusAdminReceiver.getComponentName(context)
+                if (isPackageInstalled(context, item)) {
+                    dpm.setApplicationHidden(admin, item, false)
+                    dpm.setPackagesSuspended(admin, arrayOf(item), false)
+                }
+            }
+        }
+        return true
+    }
 
     val COOLDOWN_MS = TimeUnit.DAYS.toMillis(7)
 

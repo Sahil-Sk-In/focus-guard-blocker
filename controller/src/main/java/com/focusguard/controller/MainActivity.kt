@@ -104,6 +104,10 @@ class MainActivity : Activity() {
     private lateinit var bedtimeViewListBtn: Button
     private lateinit var customSitesInput: EditText
     private lateinit var addSitesButton: Button
+    private lateinit var viewDomainsBtn: Button
+    private lateinit var customPkgInput: EditText
+    private lateinit var addPkgButton: Button
+    private lateinit var viewPkgsBtn: Button
     private lateinit var dnsHostInput: EditText
     private lateinit var setDnsButton: Button
 
@@ -331,15 +335,14 @@ class MainActivity : Activity() {
         col.addView(bedtimeCard, cardMargins())
 
         val customCard = makeCard()
-        customCard.addView(makeSectionTitle("Web Filter & Network DNS"))
+        customCard.addView(makeSectionTitle("Web Filter, Custom Packages & DNS"))
 
         val sitesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         customSitesInput = EditText(this).apply {
-            setText(LockManager.prefs(this@MainActivity).getString(LockManager.KEY_CUSTOM_SITES, "") ?: "")
-            hint = "Add domains (e.g. reddit.com, x.com)"
+            hint = "Add domain (e.g. site.com)"
             textSize = 13f
             setTextColor(Color.parseColor("#0F172A"))
             setSingleLine(true)
@@ -350,7 +353,7 @@ class MainActivity : Activity() {
             }
         }
         addSitesButton = makeStyledButton(
-            label = "Add",
+            label = "Block",
             bgColor = "#4F46E5",
             textColor = "#FFFFFF"
         ) { addCustomSites() }.apply {
@@ -363,6 +366,50 @@ class MainActivity : Activity() {
         sitesRow.addView(customSitesInput)
         sitesRow.addView(addSitesButton)
         customCard.addView(sitesRow, itemMargins())
+
+        viewDomainsBtn = makeStyledButton(
+            label = "View All Blocked Domains",
+            bgColor = "#312E81",
+            textColor = "#FFFFFF"
+        ) { openBlockedListDialog(isDomain = true) }
+        customCard.addView(viewDomainsBtn, itemMargins())
+
+        val pkgRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        customPkgInput = EditText(this).apply {
+            hint = "Add package ID (e.g. com.app.id)"
+            textSize = 13f
+            setTextColor(Color.parseColor("#0F172A"))
+            setSingleLine(true)
+            background = makeRoundedBox("#F8FAFC", "#CBD5E1", 8)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, dp(8), 0)
+            }
+        }
+        addPkgButton = makeStyledButton(
+            label = "Block",
+            bgColor = "#991B1B",
+            textColor = "#FFFFFF"
+        ) { addCustomPackages() }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(dp(16), dp(9), dp(16), dp(9))
+        }
+        pkgRow.addView(customPkgInput)
+        pkgRow.addView(addPkgButton)
+        customCard.addView(pkgRow, itemMargins())
+
+        viewPkgsBtn = makeStyledButton(
+            label = "View All Blocked Packages",
+            bgColor = "#7F1D1D",
+            textColor = "#FFFFFF"
+        ) { openBlockedListDialog(isDomain = false) }
+        customCard.addView(viewPkgsBtn, itemMargins())
 
         val dnsSetterRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -931,6 +978,14 @@ class MainActivity : Activity() {
 
         setButtonEnabled(addSitesButton, isOwner)
         customSitesInput.isEnabled = isOwner
+        setButtonEnabled(addPkgButton, isOwner)
+        customPkgInput.isEnabled = isOwner
+        val customDomCount = LockManager.getCustomBlockedDomains(this).size
+        val totalDomCount = LockManager.getDefaultBlockedDomains().size + customDomCount
+        viewDomainsBtn.text = "View All Blocked Domains ($totalDomCount)"
+        val customPkgCount = LockManager.getCustomBlockedPackages(this).size
+        val totalPkgCount = LockManager.targetPackages.size + ProtectionManager.autoRemoveDistractionPackages.size + customPkgCount
+        viewPkgsBtn.text = "View All Blocked Packages ($totalPkgCount)"
         setButtonEnabled(setDnsButton, isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !dnsLocked)
         dnsHostInput.isEnabled = isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !dnsLocked
 
@@ -1518,21 +1573,205 @@ class MainActivity : Activity() {
     private fun addCustomSites() {
         val input = customSitesInput.text.toString().trim()
         if (input.isEmpty()) return
-        val existing = LockManager.prefs(this).getString(LockManager.KEY_CUSTOM_SITES, "") ?: ""
-        val combined = listOf(existing, input)
-            .flatMap { it.split(",", "\n", " ") }
+        val domains = input.split(",", "\n", " ")
             .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .joinToString(", ")
+            .filter { it.isNotEmpty() && !it.contains("\"") && !it.contains("\\") }
+        if (domains.isEmpty()) return
 
-        LockManager.prefs(this).edit().putString(LockManager.KEY_CUSTOM_SITES, combined).apply()
-        customSitesInput.setText(combined)
-        if (browserSwitch.isChecked) {
+        confirmThreeSteps(
+            title = "Block Domain",
+            itemLabel = domains.joinToString(", "),
+            actionDesc = "Once blocked, removing this domain requires a 3-step confirmation and a 7-day wait."
+        ) {
+            LockManager.addCustomBlockedDomains(this, domains)
+            customSitesInput.setText("")
             LockManager.applyBrowserPolicies(this, true)
+            Toast.makeText(this, "Domain(s) blocked & locked for 7 days", Toast.LENGTH_SHORT).show()
+            refreshUi()
         }
-        Toast.makeText(this, "Blocked domains updated", Toast.LENGTH_SHORT).show()
-        refreshUi()
+    }
+
+    private fun addCustomPackages() {
+        val input = customPkgInput.text.toString().trim()
+        if (input.isEmpty()) return
+        val pkgs = input.split(",", "\n", " ")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != packageName }
+        if (pkgs.isEmpty()) return
+
+        confirmThreeSteps(
+            title = "Block App Package",
+            itemLabel = pkgs.joinToString(", "),
+            actionDesc = "Installed packages will be auto-uninstalled (or hidden & locked as fallback). Removing takes 7 days."
+        ) {
+            LockManager.addCustomBlockedPackages(this, pkgs)
+            customPkgInput.setText("")
+            for (p in pkgs) {
+                if (LockManager.isPackageInstalled(this, p)) {
+                    ProtectionManager.enforcePackageBlockAndUninstall(this, p, "Custom package blocked")
+                }
+            }
+            Toast.makeText(this, "Package(s) blocked & locked for 7 days", Toast.LENGTH_SHORT).show()
+            refreshUi()
+        }
+    }
+
+    private fun confirmThreeSteps(
+        title: String,
+        itemLabel: String,
+        actionDesc: String,
+        onConfirmed: () -> Unit
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle("$title (Step 1 of 3)")
+            .setMessage("Target: $itemLabel\n\n$actionDesc")
+            .setPositiveButton("Continue (1/3)") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("$title (Step 2 of 3)")
+                    .setMessage("Are you sure? This will be locked with a 7-day cooldown.\n\nTarget: $itemLabel")
+                    .setPositiveButton("Yes, Continue (2/3)") { _, _ ->
+                        AlertDialog.Builder(this)
+                            .setTitle("$title (Final Step 3 of 3)")
+                            .setMessage("Final confirmation to apply 7-day lock for:\n$itemLabel")
+                            .setPositiveButton("Confirm & Lock (3/3)") { _, _ ->
+                                onConfirmed()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun openBlockedListDialog(isDomain: Boolean) {
+        val builtIn = if (isDomain) {
+            LockManager.getDefaultBlockedDomains()
+        } else {
+            (LockManager.targetPackages.map { it.first } + ProtectionManager.autoRemoveDistractionPackages).distinct()
+        }
+        val custom = if (isDomain) {
+            LockManager.getCustomBlockedDomains(this)
+        } else {
+            LockManager.getCustomBlockedPackages(this)
+        }
+
+        val allItems = custom.map { it to true } + builtIn.map { it to false }
+
+        val listView = android.widget.ListView(this).apply {
+            divider = null
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        lateinit var dialog: AlertDialog
+
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount(): Int = allItems.size
+            override fun getItem(position: Int): Any = allItems[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
+                val (item, isCustom) = allItems[position]
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(16), dp(9), dp(16), dp(9))
+                }
+                val label = TextView(this@MainActivity).apply {
+                    text = if (isDomain) item else "${AppTimeTracker.resolveAppName(this@MainActivity, item)} ($item)"
+                    textSize = 13f
+                    setTypeface(null, if (isCustom) Typeface.BOLD else Typeface.NORMAL)
+                    setTextColor(Color.parseColor("#0F172A"))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(0, 0, dp(8), 0)
+                    }
+                }
+                row.addView(label)
+
+                if (!isCustom) {
+                    val tag = TextView(this@MainActivity).apply {
+                        text = "Built-in"
+                        textSize = 11f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor("#991B1B"))
+                        background = makeRoundedBox("#FEE2E2", "#FECACA", 10)
+                        setPadding(dp(8), dp(3), dp(8), dp(3))
+                    }
+                    row.addView(tag)
+                } else {
+                    val readyAt = LockManager.getRemoveItemReadyAt(this@MainActivity, isDomain, item)
+                    val now = System.currentTimeMillis()
+                    val btnText = when {
+                        readyAt == 0L -> "Remove"
+                        now < readyAt -> {
+                            val d = TimeUnit.MILLISECONDS.toDays(readyAt - now)
+                            val h = TimeUnit.MILLISECONDS.toHours(readyAt - now) % 24
+                            "${d}d ${h}h left"
+                        }
+                        else -> "Confirm Remove"
+                    }
+                    val actionBtn = TextView(this@MainActivity).apply {
+                        text = btnText
+                        textSize = 11f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.WHITE)
+                        background = makeRoundedBox(
+                            when {
+                                readyAt == 0L -> "#D97706"
+                                now < readyAt -> "#64748B"
+                                else -> "#DC2626"
+                            },
+                            "#00000000",
+                            10
+                        )
+                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                        setOnClickListener {
+                            when {
+                                readyAt == 0L -> {
+                                    confirmThreeSteps(
+                                        title = if (isDomain) "Remove Domain" else "Remove Package",
+                                        itemLabel = item,
+                                        actionDesc = "Removing this requires a 7-day waiting period."
+                                    ) {
+                                        LockManager.requestRemoveCustomItem(this@MainActivity, isDomain, item, "User requested removal")
+                                        Toast.makeText(this@MainActivity, "7-day wait started for $item", Toast.LENGTH_LONG).show()
+                                        dialog.dismiss()
+                                        openBlockedListDialog(isDomain)
+                                    }
+                                }
+                                now < readyAt -> {
+                                    AlertDialog.Builder(this@MainActivity)
+                                        .setTitle("7-Day Wait Pending")
+                                        .setMessage("Still waiting to remove: $item\n\nCancel removal request?")
+                                        .setPositiveButton("Keep Blocked (Cancel Request)") { _, _ ->
+                                            LockManager.cancelRemoveItemRequest(this@MainActivity, isDomain, item)
+                                            dialog.dismiss()
+                                            openBlockedListDialog(isDomain)
+                                        }
+                                        .setNegativeButton("Close", null)
+                                        .show()
+                                }
+                                else -> {
+                                    LockManager.executeRemoveCustomItem(this@MainActivity, isDomain, item)
+                                    Toast.makeText(this@MainActivity, "Removed $item", Toast.LENGTH_SHORT).show()
+                                    dialog.dismiss()
+                                    refreshUi()
+                                }
+                            }
+                        }
+                    }
+                    row.addView(actionBtn)
+                }
+                return row
+            }
+        }
+        listView.adapter = adapter
+
+        dialog = AlertDialog.Builder(this)
+            .setTitle(if (isDomain) "Blocked Domains (${allItems.size})" else "Blocked App Packages (${allItems.size})")
+            .setView(listView)
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun applyPrivateDnsHost() {

@@ -30,7 +30,21 @@ object ProtectionManager {
         "com.chai.app",
         "com.talkie.ai",
         "com.polyai.app",
-        "ai.x.grok"
+        "ai.x.grok",
+        "com.tongyi.intl",
+        "ai.qwenlm.chat.android",
+        "com.deepseek.chat",
+        "ai.replika.app",
+        "ai.mistral.chat",
+        "com.moonshot.kimichat",
+        "com.microsoft.copilot",
+        "com.facebook.stella",
+        "com.kindroid.app",
+        "ai.nomi.twa",
+        "mobile.dopple.ai",
+        "ai.crushon.app",
+        "com.chater.ai",
+        "com.janitor.ai"
     )
 
     val preinstalledBrowsersToHide = listOf(
@@ -68,6 +82,22 @@ object ProtectionManager {
         "com.poe.android",
         "ai.character.app",
         "com.chai.app",
+        "com.talkie.ai",
+        "com.polyai.app",
+        "com.tongyi.intl",
+        "ai.qwenlm.chat.android",
+        "com.deepseek.chat",
+        "ai.replika.app",
+        "ai.mistral.chat",
+        "com.moonshot.kimichat",
+        "com.microsoft.copilot",
+        "com.facebook.stella",
+        "com.kindroid.app",
+        "ai.nomi.twa",
+        "mobile.dopple.ai",
+        "ai.crushon.app",
+        "com.chater.ai",
+        "com.janitor.ai",
         // Browsers
         "com.android.chrome",
         "com.brave.browser",
@@ -216,6 +246,7 @@ object ProtectionManager {
         if (pkg == context.packageName) return false
         if (pkg in bedtimeDefaultBlockedPackages) return true
         if (pkg in getCustomBedtimePackages(context)) return true
+        if (pkg in LockManager.getCustomBlockedPackages(context)) return true
 
         // Automatically block ANY installed browser capable of opening web links
         return isBrowserPackage(context, pkg)
@@ -305,7 +336,43 @@ object ProtectionManager {
         val p = LockManager.prefs(context)
         if (p.getBoolean(warnKey, false)) return null
         p.edit().putBoolean(warnKey, true).apply()
-        return ((remMs + 59_999L) / 60_000L).toInt().coerceIn(1, 5)
+        val minsLeft = ((remMs + 59_999L) / 60_000L).toInt().coerceIn(1, 5)
+        return minsLeft
+    }
+
+    fun enforcePackageBlockAndUninstall(context: Context, pkg: String, reasonLabel: String) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(context.packageName)) return
+        val admin = FocusAdminReceiver.getComponentName(context)
+
+        // Ensure uninstall is NOT blocked for this package; apply hide + suspend fallback immediately
+        try {
+            dpm.setUninstallBlocked(admin, pkg, false)
+        } catch (_: Exception) {
+        }
+        try {
+            dpm.setApplicationHidden(admin, pkg, true)
+        } catch (_: Exception) {
+        }
+        try {
+            dpm.setPackagesSuspended(admin, arrayOf(pkg), true)
+        } catch (_: Exception) {
+        }
+
+        val callbackIntent = android.app.PendingIntent.getBroadcast(
+            context,
+            pkg.hashCode(),
+            Intent("com.focusguard.controller.UNINSTALL_COMPLETE").setPackage(context.packageName),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            context.packageManager.packageInstaller.uninstall(pkg, callbackIntent.intentSender)
+        } catch (_: Exception) {
+        }
+
+        val appLabel = AppTimeTracker.resolveAppName(context, pkg)
+        LockManager.appendReasonLog(context, "Blocked & Auto-Removed: $appLabel", "$pkg ($reasonLabel)")
+        PackageMonitorReceiver.showBlockedNotification(context, appLabel, pkg)
     }
 
     fun isSettingsTamperScreen(
