@@ -813,8 +813,13 @@ class MainActivity : Activity() {
         }
 
         val restrictions = if (isOwner) dpm.getUserRestrictions(admin) else null
+        val um = getSystemService(Context.USER_SERVICE) as UserManager
         val dnsLocked = isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            (restrictions?.getBoolean(UserManager.DISALLOW_CONFIG_PRIVATE_DNS, false) == true)
+            ((restrictions?.getBoolean(UserManager.DISALLOW_CONFIG_PRIVATE_DNS, false) == true) ||
+                um.hasUserRestriction(UserManager.DISALLOW_CONFIG_PRIVATE_DNS))
+        if (isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !dnsLocked) {
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        }
         val currentDns = if (isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             dpm.getGlobalPrivateDnsHost(admin) ?: "System Settings / Automatic"
         } else {
@@ -1679,15 +1684,55 @@ class MainActivity : Activity() {
 
         if (apps.isEmpty()) return
 
-        val selected = ProtectionManager.getCustomBedtimePackages(this)
-        val labels = apps.map { it.second }.toTypedArray()
-        val checked = BooleanArray(apps.size) { i -> apps[i].first in selected }
+        val selected = ProtectionManager.getCustomBedtimePackages(this).toMutableSet()
+        val listView = android.widget.ListView(this).apply {
+            divider = null
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount(): Int = apps.size
+            override fun getItem(position: Int): Any = apps[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
+                val (pkg, appName) = apps[position]
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                }
+                val iconView = buildAppIconView(pkg, appName, "#334155")
+                val nameView = TextView(this@MainActivity).apply {
+                    text = appName
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#0F172A"))
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(12), 0, dp(8), 0)
+                    }
+                }
+                val checkBox = android.widget.CheckBox(this@MainActivity).apply {
+                    isChecked = pkg in selected
+                    isClickable = false
+                    isFocusable = false
+                }
+                row.addView(iconView)
+                row.addView(nameView)
+                row.addView(checkBox)
+                row.setOnClickListener {
+                    val nowChecked = pkg !in selected
+                    if (nowChecked) selected.add(pkg) else selected.remove(pkg)
+                    ProtectionManager.toggleCustomBedtimePackage(this@MainActivity, pkg, nowChecked)
+                    checkBox.isChecked = nowChecked
+                }
+                return row
+            }
+        }
+        listView.adapter = adapter
 
         android.app.AlertDialog.Builder(this)
             .setTitle("Extra Apps to Block at Bedtime")
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                ProtectionManager.toggleCustomBedtimePackage(this, apps[which].first, isChecked)
-            }
+            .setView(listView)
             .setPositiveButton("Done") { _, _ -> refreshUi() }
             .show()
     }
