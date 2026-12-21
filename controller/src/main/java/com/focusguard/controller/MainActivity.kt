@@ -1661,8 +1661,11 @@ class MainActivity : Activity() {
         val allItems = custom.map { it to true } + builtIn.map { it to false }
 
         val listView = android.widget.ListView(this).apply {
-            divider = null
-            setPadding(0, dp(6), 0, dp(6))
+            divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            dividerHeight = dp(8)
+            setBackgroundColor(Color.parseColor("#F4F6FB"))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            clipToPadding = false
         }
         lateinit var dialog: AlertDialog
 
@@ -1675,18 +1678,48 @@ class MainActivity : Activity() {
                 val row = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(16), dp(9), dp(16), dp(9))
+                    background = makeRoundedBox("#FFFFFF", "#E2E8F0", 14)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
                 }
-                val label = TextView(this@MainActivity).apply {
-                    text = if (isDomain) item else "${AppTimeTracker.resolveAppName(this@MainActivity, item)} ($item)"
-                    textSize = 13f
-                    setTypeface(null, if (isCustom) Typeface.BOLD else Typeface.NORMAL)
-                    setTextColor(Color.parseColor("#0F172A"))
+                if (!isDomain) {
+                    val appName = AppTimeTracker.resolveAppName(this@MainActivity, item)
+                    row.addView(buildAppIconView(item, appName, "#334155"))
+                } else {
+                    val globeIcon = TextView(this@MainActivity).apply {
+                        text = "WEB"
+                        textSize = 10f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor("#4338CA"))
+                        gravity = Gravity.CENTER
+                        background = makeRoundedBox("#EEF2FF", "#C7D2FE", 10)
+                        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                    }
+                    row.addView(globeIcon)
+                }
+                val textCol = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        setMargins(0, 0, dp(8), 0)
+                        setMargins(dp(10), 0, dp(8), 0)
                     }
                 }
-                row.addView(label)
+                val primaryText = TextView(this@MainActivity).apply {
+                    text = if (isDomain) item else AppTimeTracker.resolveAppName(this@MainActivity, item)
+                    textSize = 13.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#0F172A"))
+                    maxLines = 1
+                }
+                textCol.addView(primaryText)
+                if (!isDomain) {
+                    val subPkg = TextView(this@MainActivity).apply {
+                        text = item
+                        textSize = 11f
+                        setTextColor(Color.parseColor("#64748B"))
+                        maxLines = 1
+                    }
+                    textCol.addView(subPkg)
+                }
+                row.addView(textCol)
 
                 if (!isCustom) {
                     val tag = TextView(this@MainActivity).apply {
@@ -1949,8 +1982,11 @@ class MainActivity : Activity() {
 
         val selected = ProtectionManager.getCustomBedtimePackages(this).toMutableSet()
         val listView = android.widget.ListView(this).apply {
-            divider = null
-            setPadding(0, dp(6), 0, dp(6))
+            divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            dividerHeight = dp(8)
+            setBackgroundColor(Color.parseColor("#F4F6FB"))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            clipToPadding = false
         }
         val adapter = object : android.widget.BaseAdapter() {
             override fun getCount(): Int = apps.size
@@ -1961,7 +1997,8 @@ class MainActivity : Activity() {
                 val row = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                    background = makeRoundedBox("#FFFFFF", "#E2E8F0", 14)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
                 }
                 val iconView = buildAppIconView(pkg, appName, "#334155")
                 val nameView = TextView(this@MainActivity).apply {
@@ -2007,8 +2044,11 @@ class MainActivity : Activity() {
             return
         }
         val listView = android.widget.ListView(this).apply {
-            divider = null
-            setPadding(0, dp(6), 0, dp(6))
+            divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            dividerHeight = dp(8)
+            setBackgroundColor(Color.parseColor("#F4F6FB"))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            clipToPadding = false
         }
         val adapter = object : android.widget.BaseAdapter() {
             override fun getCount(): Int = blocked.size
@@ -2019,7 +2059,8 @@ class MainActivity : Activity() {
                 val row = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                    background = makeRoundedBox("#FFFFFF", "#E2E8F0", 14)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
                 }
                 val iconView = buildAppIconView(pkg, appName, "#334155")
                 val nameView = TextView(this@MainActivity).apply {
