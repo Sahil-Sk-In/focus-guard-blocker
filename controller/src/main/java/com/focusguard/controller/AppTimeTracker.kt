@@ -33,8 +33,8 @@ object AppTimeTracker {
     private const val KEY_DAY_PREFIX = "day_"
     private const val KEY_SESSIONS_PREFIX = "sessions_"
     private const val KEY_LABEL_PREFIX = "label_"
-    private const val GOOGLE_APP_PKG = "com.google.android.googlequicksearchbox"
-    private const val VIRTUAL_GEMINI_PKG = "com.google.android.apps.bard"
+    const val GOOGLE_APP_PKG = "com.google.android.googlequicksearchbox"
+    const val VIRTUAL_GEMINI_PKG = "com.google.android.apps.bard"
 
     /**
      * System services, overlays, permission dialogs, and Xiaomi HyperOS/MIUI helper packages
