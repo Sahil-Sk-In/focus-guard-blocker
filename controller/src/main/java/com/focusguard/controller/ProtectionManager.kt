@@ -85,6 +85,10 @@ object ProtectionManager {
         "com.dts.freefireth",
         "com.dts.freefiremax",
         "com.garena.game.ffi",
+        // Telegram (blocked at night; WhatsApp remains available)
+        "org.telegram.messenger",
+        "org.telegram.messenger.web",
+        "org.thunderdog.challegram",
         // App Stores (prevent downloading new browsers/AI apps at night)
         "com.android.vending",
         "com.xiaomi.mipicks"
