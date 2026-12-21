@@ -11,8 +11,8 @@ android {
         applicationId = "com.focusguard.controller"
         minSdk = 24
         targetSdk = 35
-        versionCode = 32
-        versionName = "2.9.1"
+        versionCode = 33
+        versionName = "2.10.0"
     }
 
     signingConfigs {

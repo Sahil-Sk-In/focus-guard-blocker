@@ -292,6 +292,22 @@ object ProtectionManager {
         return usedMs >= limitMins * 60_000L
     }
 
+    fun checkAndConsumeFiveMinWarning(context: Context, pkg: String): Int? {
+        if (pkg == context.packageName) return null
+        val limitMins = getDailyLimitMinutes(context, pkg)
+        if (limitMins <= 5) return null
+        val usedMs = AppTimeTracker.getTodayDurationMs(context, pkg)
+        val remMs = limitMins * 60_000L - usedMs
+        if (remMs <= 0L || remMs > 5 * 60_000L) return null
+
+        val today = AppTimeTracker.dateKeyForOffset(0)
+        val warnKey = "warned_5m_${today}_$pkg"
+        val p = LockManager.prefs(context)
+        if (p.getBoolean(warnKey, false)) return null
+        p.edit().putBoolean(warnKey, true).apply()
+        return ((remMs + 59_999L) / 60_000L).toInt().coerceIn(1, 5)
+    }
+
     fun isSettingsTamperScreen(
         context: Context,
         pkg: String,

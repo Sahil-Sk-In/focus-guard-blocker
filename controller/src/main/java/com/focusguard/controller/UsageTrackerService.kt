@@ -34,6 +34,7 @@ class UsageTrackerService : AccessibilityService() {
                 Intent.ACTION_SHUTDOWN,
                 Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
                     AppTimeTracker.stopActiveSession(context)
+                    LockOverlayHelper.dismissAll(context)
                     handler.removeCallbacks(watchdogRunnable)
                 }
             }
@@ -84,8 +85,7 @@ class UsageTrackerService : AccessibilityService() {
 
         if (ProtectionManager.isSettingsTamperScreen(this, pkg, className, hintText)) {
             AppTimeTracker.stopActiveSession(this)
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            android.widget.Toast.makeText(this, "Protected by FocusGuard", android.widget.Toast.LENGTH_SHORT).show()
+            LockOverlayHelper.showLockBox(this, LockOverlayHelper.MODE_TAMPER, pkg)
             return true
         }
 
@@ -93,8 +93,7 @@ class UsageTrackerService : AccessibilityService() {
             ProtectionManager.isBlockedDuringBedtime(this, pkg)
         ) {
             AppTimeTracker.stopActiveSession(this)
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            LockScreenActivity.launchBedtime(this, pkg)
+            LockOverlayHelper.showLockBox(this, LockOverlayHelper.MODE_BEDTIME, pkg)
             return true
         }
 
@@ -106,9 +105,14 @@ class UsageTrackerService : AccessibilityService() {
         }
         if (ProtectionManager.isDailyLimitReached(this, checkLimitPkg)) {
             AppTimeTracker.stopActiveSession(this)
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            LockScreenActivity.launchLimit(this, checkLimitPkg)
+            LockOverlayHelper.showLockBox(this, LockOverlayHelper.MODE_LIMIT, checkLimitPkg)
             return true
+        }
+
+        val minsLeft = ProtectionManager.checkAndConsumeFiveMinWarning(this, checkLimitPkg)
+        if (minsLeft != null) {
+            val appName = AppTimeTracker.resolveAppName(this, checkLimitPkg)
+            LockOverlayHelper.showWarningBanner(this, appName, minsLeft)
         }
         return false
     }
@@ -134,11 +138,13 @@ class UsageTrackerService : AccessibilityService() {
 
     override fun onInterrupt() {
         handler.removeCallbacks(watchdogRunnable)
+        LockOverlayHelper.dismissAll(this)
         AppTimeTracker.stopActiveSession(this)
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(watchdogRunnable)
+        LockOverlayHelper.dismissAll(this)
         AppTimeTracker.stopActiveSession(this)
         try {
             unregisterReceiver(screenReceiver)
