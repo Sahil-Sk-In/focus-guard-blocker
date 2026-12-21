@@ -5,15 +5,34 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 
 class UsageTrackerService : AccessibilityService() {
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            if (AppTimeTracker.getActivePackage() != null) {
+                AppTimeTracker.verifyActiveWindow(this@UsageTrackerService, findTopApplicationPackage())
+                if (AppTimeTracker.getActivePackage() != null) {
+                    handler.postDelayed(this, 15_000L)
+                }
+            }
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_OFF, Intent.ACTION_SHUTDOWN -> {
+                Intent.ACTION_SCREEN_OFF,
+                Intent.ACTION_SHUTDOWN,
+                Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
                     AppTimeTracker.stopActiveSession(context)
+                    handler.removeCallbacks(watchdogRunnable)
                 }
             }
         }
@@ -29,21 +48,55 @@ class UsageTrackerService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
-        val cls = event.className?.toString()
-        val hintText = buildString {
-            event.text?.forEach { append(it).append(' ') }
-            event.contentDescription?.let { append(it) }
+        if (event == null) return
+        val topAppPkg = findTopApplicationPackage()
+
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val pkg = event.packageName?.toString() ?: return
+                val cls = event.className?.toString()
+                val hintText = buildString {
+                    event.text?.forEach { append(it).append(' ') }
+                    event.contentDescription?.let { append(it) }
+                }
+                AppTimeTracker.onForegroundPackageChanged(this, pkg, cls, hintText, topAppPkg)
+                scheduleWatchdogIfActive()
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                if (AppTimeTracker.getActivePackage() != null) {
+                    AppTimeTracker.verifyActiveWindow(this, topAppPkg)
+                    scheduleWatchdogIfActive()
+                }
+            }
         }
-        AppTimeTracker.onForegroundPackageChanged(this, pkg, cls, hintText)
+    }
+
+    private fun scheduleWatchdogIfActive() {
+        handler.removeCallbacks(watchdogRunnable)
+        if (AppTimeTracker.getActivePackage() != null) {
+            handler.postDelayed(watchdogRunnable, 15_000L)
+        }
+    }
+
+    private fun findTopApplicationPackage(): String? {
+        val windowList = try {
+            windows
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val appWindows = windowList.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val activeWin = appWindows.firstOrNull { it.isActive } ?: appWindows.maxByOrNull { it.layer }
+        return activeWin?.root?.packageName?.toString()
     }
 
     override fun onInterrupt() {
+        handler.removeCallbacks(watchdogRunnable)
         AppTimeTracker.stopActiveSession(this)
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(watchdogRunnable)
         AppTimeTracker.stopActiveSession(this)
         try {
             unregisterReceiver(screenReceiver)

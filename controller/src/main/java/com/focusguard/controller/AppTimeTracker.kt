@@ -1,9 +1,11 @@
 package com.focusguard.controller
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.inputmethod.InputMethodManager
 import java.text.SimpleDateFormat
@@ -34,6 +36,51 @@ object AppTimeTracker {
     private const val GOOGLE_APP_PKG = "com.google.android.googlequicksearchbox"
     private const val VIRTUAL_GEMINI_PKG = "com.google.android.apps.bard"
 
+    /**
+     * System services, overlays, permission dialogs, and Xiaomi HyperOS/MIUI helper packages
+     * that are NOT user-facing apps and must never be counted as screen time.
+     */
+    private val ignoredSystemPackages = setOf(
+        "com.android.systemui",
+        "miui.systemui.plugin",
+        "com.miui.systemui.plugin",
+        "com.google.android.gms",
+        "com.google.android.gsf",
+        "com.miui.securitycenter",
+        "com.miui.securityadd",
+        "com.miui.guardprovider",
+        "com.lbe.security.miui",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.miui.packageinstaller",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.miui.aod",
+        "com.xiaomi.joyose",
+        "com.miui.powerkeeper",
+        "com.miui.daemon",
+        "com.miui.analytics",
+        "com.miui.core",
+        "com.xiaomi.finddevice",
+        "com.xiaomi.xmsf",
+        "android"
+    )
+
+    /**
+     * Transient overlay packages that temporarily sit over a real app (e.g. volume, sidebar,
+     * app lock prompt, permission dialog) without meaning the user exited the underlying app.
+     */
+    private val transientOverlayPackages = setOf(
+        "miui.systemui.plugin",
+        "com.miui.systemui.plugin",
+        "com.miui.securitycenter",
+        "com.miui.securityadd",
+        "com.lbe.security.miui",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.google.android.gms"
+    )
+
     @Volatile
     private var activePkg: String? = null
 
@@ -45,6 +92,7 @@ object AppTimeTracker {
 
     private var cachedImePackages: Set<String>? = null
     private var cachedLauncherPackages: Set<String>? = null
+    private val launchableCache = mutableMapOf<String, Boolean>()
 
     private fun prefs(context: Context) =
         context.createDeviceProtectedStorageContext()
@@ -69,23 +117,88 @@ object AppTimeTracker {
 
     private fun todayKey(): String = dateKeyForOffset(0)
 
+    fun isDeviceScreenUnlockedAndInteractive(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val interactive = pm?.isInteractive ?: true
+        val locked = km?.isKeyguardLocked ?: false
+        return interactive && !locked
+    }
+
+    fun isUserTrackablePackage(context: Context, pkg: String): Boolean {
+        if (pkg == VIRTUAL_GEMINI_PKG || pkg == GOOGLE_APP_PKG || pkg == "com.android.settings") return true
+        if (ignoredSystemPackages.contains(pkg)) return false
+        if (isKeyboardPackage(context, pkg) || isLauncherPackage(context, pkg)) return false
+        return hasLauncherEntry(context, pkg)
+    }
+
     @Synchronized
     fun onForegroundPackageChanged(
         context: Context,
         rawPkg: String?,
         className: String? = null,
-        hintText: String? = null
+        hintText: String? = null,
+        topAppWindowPkg: String? = null
     ) {
-        if (rawPkg.isNullOrBlank()) return
-        if (isKeyboardPackage(context, rawPkg)) return
-
-        if (rawPkg == "com.android.systemui" || isLauncherPackage(context, rawPkg)) {
+        if (!isDeviceScreenUnlockedAndInteractive(context)) {
             flushActiveSessionLocked(context)
             return
         }
 
-        val newPkg = resolveEffectivePackage(rawPkg, className, hintText)
+        // If an event came from a transient overlay or keyboard, verify if a real app window is underneath
+        if (rawPkg.isNullOrBlank() || isKeyboardPackage(context, rawPkg) || transientOverlayPackages.contains(rawPkg)) {
+            if (topAppWindowPkg != null && isUserTrackablePackage(context, topAppWindowPkg)) {
+                switchActiveToLocked(context, topAppWindowPkg, null, null)
+            }
+            return
+        }
 
+        // Pressing Home / Back to Launcher / SystemUI stops tracking immediately
+        if (rawPkg == "com.android.systemui" || isLauncherPackage(context, rawPkg) || rawPkg == "com.miui.aod") {
+            flushActiveSessionLocked(context)
+            return
+        }
+
+        // If the package is a non-launchable system/background component, check topAppWindowPkg or stop
+        if (!isUserTrackablePackage(context, rawPkg)) {
+            if (topAppWindowPkg != null && isUserTrackablePackage(context, topAppWindowPkg)) {
+                switchActiveToLocked(context, topAppWindowPkg, null, null)
+            } else {
+                flushActiveSessionLocked(context)
+            }
+            return
+        }
+
+        switchActiveToLocked(context, rawPkg, className, hintText)
+    }
+
+    @Synchronized
+    fun verifyActiveWindow(context: Context, topAppWindowPkg: String?) {
+        if (activePkg == null) return
+        if (!isDeviceScreenUnlockedAndInteractive(context)) {
+            flushActiveSessionLocked(context)
+            return
+        }
+        if (topAppWindowPkg == null) {
+            flushActiveSessionLocked(context)
+            return
+        }
+        if (isLauncherPackage(context, topAppWindowPkg) || topAppWindowPkg == "com.android.systemui") {
+            flushActiveSessionLocked(context)
+            return
+        }
+        if (topAppWindowPkg != activePkg && isUserTrackablePackage(context, topAppWindowPkg)) {
+            switchActiveToLocked(context, topAppWindowPkg, null, null)
+        }
+    }
+
+    private fun switchActiveToLocked(
+        context: Context,
+        rawPkg: String,
+        className: String?,
+        hintText: String?
+    ) {
+        val newPkg = resolveEffectivePackage(rawPkg, className, hintText)
         if (newPkg == activePkg) return
 
         flushActiveSessionLocked(context)
@@ -134,7 +247,7 @@ object AppTimeTracker {
         activeStartElapsedMs = 0L
         activeStartWallMs = 0L
 
-        if (delta < 500L) return
+        if (delta < 1000L) return
 
         val p = prefs(context)
         val dKey = todayKey()
@@ -159,6 +272,10 @@ object AppTimeTracker {
     fun getUsageForDay(context: Context, dateKey: String): List<Pair<String, Long>> {
         val p = prefs(context)
         val map = parseDayMap(p.getString(KEY_DAY_PREFIX + dateKey, "") ?: "")
+
+        // Exclude previously recorded non-user system/overlay packages from past days too
+        val keysToRemove = map.keys.filter { ignoredSystemPackages.contains(it) || isLauncherPackage(context, it) }
+        for (k in keysToRemove) map.remove(k)
 
         if (dateKey == todayKey()) {
             val curPkg = activePkg
@@ -221,6 +338,7 @@ object AppTimeTracker {
             val parts = line.split(",")
             if (parts.size == 4) {
                 val pkg = parts[0]
+                if (ignoredSystemPackages.contains(pkg) || isLauncherPackage(context, pkg)) continue
                 if (filterPkg != null && pkg != filterPkg) continue
                 val s = parts[1].toLongOrNull() ?: continue
                 val e = parts[2].toLongOrNull() ?: continue
@@ -306,6 +424,13 @@ object AppTimeTracker {
             prefs(context).edit().putString(KEY_LABEL_PREFIX + pkg, label).apply()
         } catch (_: Exception) {
         }
+    }
+
+    private fun hasLauncherEntry(context: Context, pkg: String): Boolean {
+        launchableCache[pkg]?.let { return it }
+        val launchable = context.packageManager.getLaunchIntentForPackage(pkg) != null
+        launchableCache[pkg] = launchable
+        return launchable
     }
 
     private fun isKeyboardPackage(context: Context, pkg: String): Boolean {
