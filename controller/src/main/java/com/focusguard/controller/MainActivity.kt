@@ -717,6 +717,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         LockManager.unlockDeveloperOptionsForBanking(this)
+        LockManager.clearDnsLockIfAutomatic(this)
         refreshUi()
         if (currentTab == 1) {
             uiHandler.removeCallbacks(usageTicker)

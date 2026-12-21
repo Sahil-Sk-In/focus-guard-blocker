@@ -142,6 +142,20 @@ object LockManager {
         }
     }
 
+    fun clearDnsLockIfAutomatic(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(context.packageName)) return
+        val mode = android.provider.Settings.Global.getString(
+            context.contentResolver,
+            "private_dns_mode"
+        )
+        if (mode != "hostname") {
+            val admin = FocusAdminReceiver.getComponentName(context)
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        }
+    }
+
     fun enableAllProtections(context: Context) {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(context.packageName)) return
