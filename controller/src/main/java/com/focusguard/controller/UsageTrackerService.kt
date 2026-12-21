@@ -16,8 +16,10 @@ class UsageTrackerService : AccessibilityService() {
 
     private val watchdogRunnable = object : Runnable {
         override fun run() {
+            val topPkg = findTopApplicationPackage()
+            enforceProtections(topPkg, null, null)
             if (AppTimeTracker.getActivePackage() != null) {
-                AppTimeTracker.verifyActiveWindow(this@UsageTrackerService, findTopApplicationPackage())
+                AppTimeTracker.verifyActiveWindow(this@UsageTrackerService, topPkg)
                 if (AppTimeTracker.getActivePackage() != null) {
                     handler.postDelayed(this, 15_000L)
                 }
@@ -59,16 +61,55 @@ class UsageTrackerService : AccessibilityService() {
                     event.text?.forEach { append(it).append(' ') }
                     event.contentDescription?.let { append(it) }
                 }
+                if (enforceProtections(topAppPkg ?: pkg, cls, hintText)) {
+                    return
+                }
                 AppTimeTracker.onForegroundPackageChanged(this, pkg, cls, hintText, topAppPkg)
                 scheduleWatchdogIfActive()
             }
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                if (topAppPkg != null && enforceProtections(topAppPkg, null, null)) {
+                    return
+                }
                 if (AppTimeTracker.getActivePackage() != null) {
                     AppTimeTracker.verifyActiveWindow(this, topAppPkg)
                     scheduleWatchdogIfActive()
                 }
             }
         }
+    }
+
+    private fun enforceProtections(pkg: String?, className: String?, hintText: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+
+        if (ProtectionManager.isSettingsTamperScreen(this, pkg, className, hintText)) {
+            AppTimeTracker.stopActiveSession(this)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            android.widget.Toast.makeText(this, "Protected by FocusGuard", android.widget.Toast.LENGTH_SHORT).show()
+            return true
+        }
+
+        if (ProtectionManager.isBedtimeActiveNow(this) &&
+            !ProtectionManager.isWhitelistedDuringBedtime(this, pkg)
+        ) {
+            AppTimeTracker.stopActiveSession(this)
+            LockScreenActivity.launchBedtime(this)
+            return true
+        }
+
+        val activeTracked = AppTimeTracker.getActivePackage()
+        val checkLimitPkg = if (pkg == AppTimeTracker.GOOGLE_APP_PKG && activeTracked == AppTimeTracker.VIRTUAL_GEMINI_PKG) {
+            AppTimeTracker.VIRTUAL_GEMINI_PKG
+        } else {
+            pkg
+        }
+        if (ProtectionManager.isDailyLimitReached(this, checkLimitPkg)) {
+            AppTimeTracker.stopActiveSession(this)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            LockScreenActivity.launchLimit(this, checkLimitPkg)
+            return true
+        }
+        return false
     }
 
     private fun scheduleWatchdogIfActive() {

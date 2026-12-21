@@ -103,6 +103,11 @@ object LockManager {
                 dpm.setApplicationRestrictions(admin, pkg, bundle)
             }
         }
+        for (pkg in ProtectionManager.preinstalledBrowsersToHide) {
+            if (isPackageInstalled(context, pkg)) {
+                dpm.setApplicationHidden(admin, pkg, enable)
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -163,6 +168,7 @@ object LockManager {
         applyTargetAppsPolicy(context, true)
         applyBrowserPolicies(context, true)
         applySystemHardening(context, true)
+        ProtectionManager.applySelfProtection(context, true)
         // Private DNS is NOT locked automatically here so the user can configure it in Settings first,
         // then lock it manually via the 'Lock Private DNS Setting' toggle.
     }
@@ -221,6 +227,13 @@ object LockManager {
             .apply()
 
         if (type == "owner") {
+            ProtectionManager.applySelfProtection(context, false)
+            ProtectionManager.setBedtimeConfig(
+                context,
+                false,
+                ProtectionManager.getBedtimeStartMin(context),
+                ProtectionManager.getBedtimeEndMin(context)
+            )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 dpm.setGlobalPrivateDnsModeOpportunistic(admin)
             }

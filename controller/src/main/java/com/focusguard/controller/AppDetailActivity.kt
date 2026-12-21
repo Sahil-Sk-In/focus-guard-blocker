@@ -81,6 +81,24 @@ class AppDetailActivity : Activity() {
         topBar.addView(backBtn)
         topBar.addView(iconView)
         topBar.addView(titleCol)
+
+        val limitBtn = TextView(this).apply {
+            val curLimit = ProtectionManager.getDailyLimitMinutes(this@AppDetailActivity, pkg)
+            text = if (curLimit > 0) "Limit: ${curLimit}m" else "Set Limit"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (curLimit > 0) "#991B1B" else "#1D4ED8"))
+            background = makeBox(
+                if (curLimit > 0) "#FEE2E2" else "#EFF6FF",
+                if (curLimit > 0) "#FCA5A5" else "#BFDBFE",
+                99
+            )
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setOnClickListener { showDailyLimitDialog(this) }
+        }
+        if (pkg != packageName) {
+            topBar.addView(limitBtn)
+        }
         root.addView(topBar)
 
         // Compact Date Navigator Pill Row
@@ -344,6 +362,31 @@ class AppDetailActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(0, 0, 0, dp(bottomDp)) }
+    }
+
+    private fun showDailyLimitDialog(badge: TextView) {
+        val options = arrayOf("Off (No limit)", "15 minutes", "30 minutes", "45 minutes", "60 minutes (1h)", "90 minutes", "120 minutes (2h)")
+        val values = intArrayOf(0, 15, 30, 45, 60, 90, 120)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Daily Time Limit")
+            .setItems(options) { _, which ->
+                val mins = values[which]
+                ProtectionManager.setDailyLimitMinutes(this, pkg, mins)
+                badge.text = if (mins > 0) "Limit: ${mins}m" else "Set Limit"
+                badge.setTextColor(Color.parseColor(if (mins > 0) "#991B1B" else "#1D4ED8"))
+                badge.background = makeBox(
+                    if (mins > 0) "#FEE2E2" else "#EFF6FF",
+                    if (mins > 0) "#FCA5A5" else "#BFDBFE",
+                    99
+                )
+                android.widget.Toast.makeText(
+                    this,
+                    if (mins > 0) "Daily limit set to ${mins}m" else "Daily limit removed",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

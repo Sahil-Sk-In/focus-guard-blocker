@@ -13,15 +13,21 @@ class PackageMonitorReceiver : BroadcastReceiver() {
         if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
 
         val pkg = intent.data?.schemeSpecificPart ?: return
-        val isTarget = LockManager.targetPackages.any { it.first == pkg }
-        if (!isTarget) return
-
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(context.packageName)) return
-
-        if (!LockManager.prefs(context).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false)) return
-
         val admin = FocusAdminReceiver.getComponentName(context)
+
+        val isTarget = LockManager.targetPackages.any { it.first == pkg }
+        val appsLockOn = LockManager.prefs(context).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false)
+        val isBypassBrowser = pkg in ProtectionManager.bypassBrowserPackages
+        val browserLockOn = LockManager.browserPackages.any { bPkg ->
+            LockManager.isPackageInstalled(context, bPkg) &&
+                dpm.getApplicationRestrictions(admin, bPkg).getBoolean("ForceGoogleSafeSearch", false)
+        }
+
+        val shouldBlock = (isTarget && appsLockOn) || (isBypassBrowser && browserLockOn)
+        if (!shouldBlock) return
+
         dpm.setApplicationHidden(admin, pkg, true)
 
         val callbackIntent = PendingIntent.getBroadcast(

@@ -36,6 +36,12 @@
             android:name=".AppDetailActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".LockScreenActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <receiver
             android:name=".FocusAdminReceiver"
             android:description="@string/admin_description"

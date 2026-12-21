@@ -96,6 +96,10 @@ class MainActivity : Activity() {
     private lateinit var dnsLockSwitch: Switch
     private lateinit var dnsSubText: TextView
     private lateinit var hardeningSwitch: Switch
+    private lateinit var selfProtectSwitch: Switch
+    private lateinit var bedtimeSwitch: Switch
+    private lateinit var bedtimeSubText: TextView
+    private lateinit var bedtimeTimeBtn: Button
     private lateinit var customSitesInput: EditText
     private lateinit var addSitesButton: Button
     private lateinit var dnsHostInput: EditText
@@ -282,8 +286,33 @@ class MainActivity : Activity() {
             subtitle = "Lock Date/Time & Safe Boot"
         )
         hardeningSwitch = hardeningRow.first
-        togglesCard.addView(hardeningRow.third, itemMargins(bottomDp = 0))
+        togglesCard.addView(hardeningRow.third, itemMargins())
+
+        val selfProtectRow = makeToggleRow(
+            title = "Force Stop & Tamper Guard",
+            subtitle = "Disable Force Stop & block disabling Usage Tracker"
+        )
+        selfProtectSwitch = selfProtectRow.first
+        togglesCard.addView(selfProtectRow.third, itemMargins(bottomDp = 0))
         col.addView(togglesCard, cardMargins())
+
+        val bedtimeCard = makeCard()
+        bedtimeCard.addView(makeSectionTitle("Bedtime Phone Lock (Family Link Style)"))
+        val bedtimeRow = makeToggleRow(
+            title = "Scheduled Full Phone Lock",
+            subtitle = "Blocks all apps except Calls & Alarms during bedtime"
+        )
+        bedtimeSwitch = bedtimeRow.first
+        bedtimeSubText = bedtimeRow.second
+        bedtimeCard.addView(bedtimeRow.third, itemMargins())
+
+        bedtimeTimeBtn = makeStyledButton(
+            label = "Change Bedtime Hours (10:00 PM - 6:00 AM)",
+            bgColor = "#0F172A",
+            textColor = "#FFFFFF"
+        ) { openBedtimeTimePicker() }
+        bedtimeCard.addView(bedtimeTimeBtn)
+        col.addView(bedtimeCard, cardMargins())
 
         val customCard = makeCard()
         customCard.addView(makeSectionTitle("Web Filter & Network DNS"))
@@ -812,6 +841,51 @@ class MainActivity : Activity() {
         bindPolicySwitch(hardeningSwitch, hardeningEnabled, isOwner) {
             LockManager.applySystemHardening(this, true)
             Toast.makeText(this, "Date/Time & Safe Boot locked", Toast.LENGTH_SHORT).show()
+            refreshUi()
+        }
+
+        val selfProtectEnabled = ProtectionManager.isSelfProtectionEnabled(this)
+        bindPolicySwitch(selfProtectSwitch, selfProtectEnabled, isOwner) {
+            ProtectionManager.applySelfProtection(this, true)
+            Toast.makeText(this, "Force Stop & Tamper Guard enabled", Toast.LENGTH_SHORT).show()
+            refreshUi()
+        }
+
+        val bedtimeEnabled = ProtectionManager.isBedtimeEnabled(this)
+        val bedtimeActiveNow = ProtectionManager.isBedtimeActiveNow(this)
+        val startStr = ProtectionManager.formatMinutesOfDay(ProtectionManager.getBedtimeStartMin(this))
+        val endStr = ProtectionManager.formatMinutesOfDay(ProtectionManager.getBedtimeEndMin(this))
+        bedtimeSubText.text = if (bedtimeEnabled) {
+            "Active $startStr - $endStr • Calls & Alarms allowed"
+        } else {
+            "Schedule: $startStr - $endStr • Calls & Alarms allowed"
+        }
+        bedtimeTimeBtn.text = "Bedtime Hours: $startStr - $endStr"
+        setButtonEnabled(bedtimeTimeBtn, !bedtimeActiveNow)
+
+        bedtimeSwitch.setOnCheckedChangeListener(null)
+        bedtimeSwitch.isChecked = bedtimeEnabled
+        bedtimeSwitch.isEnabled = !bedtimeActiveNow
+        bedtimeSwitch.setOnCheckedChangeListener { _, isChecked ->
+            if (ProtectionManager.isBedtimeActiveNow(this)) {
+                bedtimeSwitch.isChecked = true
+                Toast.makeText(this, "Bedtime active right now. Unlocks at $endStr.", Toast.LENGTH_LONG).show()
+                return@setOnCheckedChangeListener
+            }
+            if (isChecked && !isTrackerAccessibilityEnabled()) {
+                bedtimeSwitch.isChecked = false
+                Toast.makeText(this, "Enable FocusGuard Usage Tracker in Usage tab first", Toast.LENGTH_LONG).show()
+                return@setOnCheckedChangeListener
+            }
+            ProtectionManager.setBedtimeConfig(
+                this,
+                isChecked,
+                ProtectionManager.getBedtimeStartMin(this),
+                ProtectionManager.getBedtimeEndMin(this)
+            )
+            if (isChecked && isOwner) {
+                LockManager.applySystemHardening(this, true)
+            }
             refreshUi()
         }
 
@@ -1538,6 +1612,41 @@ class MainActivity : Activity() {
             stateListAnimator = null
             setOnClickListener { onClick() }
         }
+    }
+
+    private fun openBedtimeTimePicker() {
+        if (ProtectionManager.isBedtimeActiveNow(this)) {
+            Toast.makeText(this, "Cannot change hours while Bedtime Lock is active", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val curStart = ProtectionManager.getBedtimeStartMin(this)
+        val curEnd = ProtectionManager.getBedtimeEndMin(this)
+        android.app.TimePickerDialog(this, { _, startH, startM ->
+            val newStart = startH * 60 + startM
+            android.app.TimePickerDialog(this, { _, endH, endM ->
+                val newEnd = endH * 60 + endM
+                if (newStart == newEnd) {
+                    Toast.makeText(this, "Start and end time cannot be the same", Toast.LENGTH_SHORT).show()
+                    return@TimePickerDialog
+                }
+                ProtectionManager.setBedtimeConfig(
+                    this,
+                    ProtectionManager.isBedtimeEnabled(this),
+                    newStart,
+                    newEnd
+                )
+                Toast.makeText(
+                    this,
+                    "Bedtime set: ${ProtectionManager.formatMinutesOfDay(newStart)} - ${ProtectionManager.formatMinutesOfDay(newEnd)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshUi()
+            }, curEnd / 60, curEnd % 60, false).apply {
+                setTitle("Select Wake-up Time")
+            }.show()
+        }, curStart / 60, curStart % 60, false).apply {
+            setTitle("Select Bedtime Start")
+        }.show()
     }
 
     private fun setButtonEnabled(button: Button, enabled: Boolean) {

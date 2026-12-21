@@ -236,6 +236,17 @@ object AppTimeTracker {
         flushActiveSessionLocked(context)
     }
 
+    @Synchronized
+    fun getTodayDurationMs(context: Context, pkg: String): Long {
+        val p = prefs(context)
+        val map = parseDayMap(p.getString(KEY_DAY_PREFIX + todayKey(), "") ?: "")
+        var total = map[pkg] ?: 0L
+        if (activePkg == pkg && activeStartElapsedMs > 0L) {
+            total += (SystemClock.elapsedRealtime() - activeStartElapsedMs).coerceAtLeast(0L)
+        }
+        return total
+    }
+
     private fun flushActiveSessionLocked(context: Context) {
         val pkg = activePkg ?: return
         val nowElapsed = SystemClock.elapsedRealtime()
