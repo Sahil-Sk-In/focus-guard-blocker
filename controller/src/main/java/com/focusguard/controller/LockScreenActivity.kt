@@ -87,11 +87,16 @@ class LockScreenActivity : Activity() {
 
         val titleText = TextView(this).apply {
             text = if (isBedtime) {
-                "Time to Rest"
+                val appLabel = if (blockedPkg.isNotBlank()) {
+                    AppTimeTracker.resolveAppName(this@LockScreenActivity, blockedPkg)
+                } else {
+                    "Distraction App"
+                }
+                "$appLabel Locked"
             } else {
                 AppTimeTracker.resolveAppName(this@LockScreenActivity, blockedPkg)
             }
-            textSize = 24f
+            textSize = 23f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -104,7 +109,7 @@ class LockScreenActivity : Activity() {
                 val remMs = ProtectionManager.getRemainingBedtimeMs(this@LockScreenActivity)
                 val remH = TimeUnit.MILLISECONDS.toHours(remMs)
                 val remM = TimeUnit.MILLISECONDS.toMinutes(remMs) % 60
-                "Phone is locked until ${ProtectionManager.formatMinutesOfDay(endMin)} (${remH}h ${remM}m left).\nOnly Phone Calls & Alarms are available."
+                "Bedtime Lock is active until ${ProtectionManager.formatMinutesOfDay(endMin)} (${remH}h ${remM}m left).\nAll other essential phone apps remain available."
             } else {
                 val limitM = ProtectionManager.getDailyLimitMinutes(this@LockScreenActivity, blockedPkg)
                 val usedStr = AppTimeTracker.formatDuration(
@@ -123,31 +128,9 @@ class LockScreenActivity : Activity() {
         card.addView(titleText)
         card.addView(subtitleText)
 
-        if (isBedtime) {
-            card.addView(makeActionButton("Open Phone (Calls)", "#2563EB") {
-                try {
-                    startActivity(Intent(Intent.ACTION_DIAL))
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Dialer not found", Toast.LENGTH_SHORT).show()
-                }
-            }, btnMargins())
-
-            card.addView(makeActionButton("Open Clock / Alarm", "#0284C7") {
-                try {
-                    startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS))
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Clock app not found", Toast.LENGTH_SHORT).show()
-                }
-            }, btnMargins())
-
-            card.addView(makeActionButton("Emergency Unlock (5-Min Wait)", "#334155") {
-                showEmergencyDialog()
-            }, btnMargins(bottomDp = 0))
-        } else {
-            card.addView(makeActionButton("Return to Home", "#4F46E5") {
-                goHome()
-            }, btnMargins(bottomDp = 0))
-        }
+        card.addView(makeActionButton("Return to Home", "#2563EB") {
+            goHome()
+        }, btnMargins(bottomDp = 0))
 
         root.addView(card)
         setContentView(root)
@@ -236,10 +219,7 @@ class LockScreenActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (mode == MODE_LIMIT) {
-            goHome()
-        }
-        // In Bedtime mode, Back does nothing unless they tap Phone/Clock/Emergency
+        goHome()
     }
 
     override fun onDestroy() {
@@ -280,9 +260,10 @@ class LockScreenActivity : Activity() {
         const val MODE_BEDTIME = "bedtime"
         const val MODE_LIMIT = "limit"
 
-        fun launchBedtime(context: Context) {
+        fun launchBedtime(context: Context, pkg: String = "") {
             val i = Intent(context, LockScreenActivity::class.java).apply {
                 putExtra(EXTRA_MODE, MODE_BEDTIME)
+                putExtra(EXTRA_PKG, pkg)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP

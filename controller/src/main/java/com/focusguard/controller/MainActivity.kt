@@ -100,6 +100,7 @@ class MainActivity : Activity() {
     private lateinit var bedtimeSwitch: Switch
     private lateinit var bedtimeSubText: TextView
     private lateinit var bedtimeTimeBtn: Button
+    private lateinit var bedtimeAppsBtn: Button
     private lateinit var customSitesInput: EditText
     private lateinit var addSitesButton: Button
     private lateinit var dnsHostInput: EditText
@@ -297,10 +298,10 @@ class MainActivity : Activity() {
         col.addView(togglesCard, cardMargins())
 
         val bedtimeCard = makeCard()
-        bedtimeCard.addView(makeSectionTitle("Bedtime Phone Lock (Family Link Style)"))
+        bedtimeCard.addView(makeSectionTitle("Bedtime Distraction Lock"))
         val bedtimeRow = makeToggleRow(
-            title = "Scheduled Full Phone Lock",
-            subtitle = "Blocks all apps except Calls & Alarms during bedtime"
+            title = "Scheduled Distraction Block",
+            subtitle = "Blocks AI (Gemini, ChatGPT, Grok), Browsers, Spotify, Gaana, YouTube & Social"
         )
         bedtimeSwitch = bedtimeRow.first
         bedtimeSubText = bedtimeRow.second
@@ -311,7 +312,14 @@ class MainActivity : Activity() {
             bgColor = "#0F172A",
             textColor = "#FFFFFF"
         ) { openBedtimeTimePicker() }
-        bedtimeCard.addView(bedtimeTimeBtn)
+        bedtimeCard.addView(bedtimeTimeBtn, itemMargins())
+
+        bedtimeAppsBtn = makeStyledButton(
+            label = "Add Extra Bedtime Apps",
+            bgColor = "#334155",
+            textColor = "#FFFFFF"
+        ) { openExtraBedtimeAppsPicker() }
+        bedtimeCard.addView(bedtimeAppsBtn)
         col.addView(bedtimeCard, cardMargins())
 
         val customCard = makeCard()
@@ -856,12 +864,15 @@ class MainActivity : Activity() {
         val startStr = ProtectionManager.formatMinutesOfDay(ProtectionManager.getBedtimeStartMin(this))
         val endStr = ProtectionManager.formatMinutesOfDay(ProtectionManager.getBedtimeEndMin(this))
         bedtimeSubText.text = if (bedtimeEnabled) {
-            "Active $startStr - $endStr • Calls & Alarms allowed"
+            "Active $startStr - $endStr • AI, Browsers, Media & Social blocked"
         } else {
-            "Schedule: $startStr - $endStr • Calls & Alarms allowed"
+            "Schedule: $startStr - $endStr • Urgent apps stay open"
         }
         bedtimeTimeBtn.text = "Bedtime Hours: $startStr - $endStr"
         setButtonEnabled(bedtimeTimeBtn, !bedtimeActiveNow)
+        val extraCount = ProtectionManager.getCustomBedtimePackages(this).size
+        bedtimeAppsBtn.text = if (extraCount > 0) "Extra Bedtime Apps ($extraCount added)" else "Add Extra Bedtime Apps"
+        setButtonEnabled(bedtimeAppsBtn, !bedtimeActiveNow)
 
         bedtimeSwitch.setOnCheckedChangeListener(null)
         bedtimeSwitch.isChecked = bedtimeEnabled
@@ -1647,6 +1658,38 @@ class MainActivity : Activity() {
         }, curStart / 60, curStart % 60, false).apply {
             setTitle("Select Bedtime Start")
         }.show()
+    }
+
+    private fun openExtraBedtimeAppsPicker() {
+        if (ProtectionManager.isBedtimeActiveNow(this)) {
+            Toast.makeText(this, "Cannot edit Bedtime apps while Bedtime Lock is active", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val pm = packageManager
+        val mainIntent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+            addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        }
+        val resolved = pm.queryIntentActivities(mainIntent, 0)
+        val apps = resolved
+            .mapNotNull { it.activityInfo?.packageName }
+            .distinct()
+            .filter { it != packageName }
+            .map { pkg -> pkg to AppTimeTracker.resolveAppName(this, pkg) }
+            .sortedBy { it.second.lowercase(Locale.getDefault()) }
+
+        if (apps.isEmpty()) return
+
+        val selected = ProtectionManager.getCustomBedtimePackages(this)
+        val labels = apps.map { it.second }.toTypedArray()
+        val checked = BooleanArray(apps.size) { i -> apps[i].first in selected }
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Extra Apps to Block at Bedtime")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                ProtectionManager.toggleCustomBedtimePackage(this, apps[which].first, isChecked)
+            }
+            .setPositiveButton("Done") { _, _ -> refreshUi() }
+            .show()
     }
 
     private fun setButtonEnabled(button: Button, enabled: Boolean) {

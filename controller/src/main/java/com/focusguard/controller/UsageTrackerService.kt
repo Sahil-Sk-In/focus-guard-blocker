@@ -90,10 +90,11 @@ class UsageTrackerService : AccessibilityService() {
         }
 
         if (ProtectionManager.isBedtimeActiveNow(this) &&
-            !ProtectionManager.isWhitelistedDuringBedtime(this, pkg)
+            ProtectionManager.isBlockedDuringBedtime(this, pkg)
         ) {
             AppTimeTracker.stopActiveSession(this)
-            LockScreenActivity.launchBedtime(this)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            LockScreenActivity.launchBedtime(this, pkg)
             return true
         }
 

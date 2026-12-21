@@ -15,7 +15,7 @@ object ProtectionManager {
     const val KEY_BEDTIME_END_MIN = "bedtime_end_min"
     const val KEY_BEDTIME_EMERGENCY_UNTIL = "bedtime_emergency_until"
     private const val KEY_LIMIT_PREFIX = "app_limit_min_"
-    private const val KEY_LIMIT_LOCKED_PREFIX = "app_limit_locked_day_"
+    private const val KEY_BEDTIME_CUSTOM_PKGS = "bedtime_custom_pkgs"
 
     const val DEFAULT_BEDTIME_START_MIN = 22 * 60 // 10:00 PM
     const val DEFAULT_BEDTIME_END_MIN = 6 * 60    // 6:00 AM
@@ -43,30 +43,51 @@ object ProtectionManager {
         "mark.via.gp"
     )
 
-    private val bedtimeWhitelistedExact = setOf(
-        "com.android.dialer",
-        "com.google.android.dialer",
-        "com.android.phone",
-        "com.android.server.telecom",
-        "com.android.incallui",
-        "com.android.contacts",
-        "com.google.android.contacts",
-        "com.miui.contacts",
-        "com.android.deskclock",
-        "com.google.android.deskclock",
-        "com.android.emergency",
-        "com.android.systemui",
-        "com.miui.home",
-        "com.mi.android.globallauncher",
-        "com.android.launcher",
-        "com.android.launcher3",
-        "com.google.android.apps.nexuslauncher",
-        "com.android.permissioncontroller",
-        "com.google.android.permissioncontroller",
-        "com.google.android.inputmethod.latin",
-        "com.miui.securitycenter",
-        "com.lbe.security.miui",
-        "android"
+    private val bedtimeDefaultBlockedPackages = setOf(
+        // AI & Gemini
+        AppTimeTracker.VIRTUAL_GEMINI_PKG,
+        AppTimeTracker.GOOGLE_APP_PKG,
+        "com.openai.chatgpt",
+        "ai.x.grok",
+        "com.ai.venice",
+        "com.anthropic.claude",
+        "ai.perplexity.app.android",
+        "com.poe.android",
+        "ai.character.app",
+        "com.chai.app",
+        // Browsers
+        "com.android.chrome",
+        "com.brave.browser",
+        "com.mi.globalbrowser",
+        "com.miui.browser",
+        "org.mozilla.firefox",
+        "org.mozilla.fenix",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.duckduckgo.mobile.android",
+        "com.UCMobile.intl",
+        "com.kiwibrowser.browser",
+        "com.microsoft.emmx",
+        "com.vivaldi.browser",
+        "com.sec.android.app.sbrowser",
+        "com.yandex.browser",
+        "com.cloudmosa.puffinFree",
+        "mark.via.gp",
+        // Social, Video, Music, Gaming
+        "com.facebook.katana",
+        "com.facebook.lite",
+        "com.instagram.android",
+        "com.instagram.lite",
+        "com.google.android.youtube",
+        "com.google.android.apps.youtube.music",
+        "com.spotify.music",
+        "com.gaana",
+        "com.dts.freefireth",
+        "com.dts.freefiremax",
+        "com.garena.game.ffi",
+        // App Stores (prevent downloading new browsers/AI apps at night)
+        "com.android.vending",
+        "com.xiaomi.mipicks"
     )
 
     fun isSelfProtectionEnabled(context: Context): Boolean {
@@ -161,23 +182,39 @@ object ProtectionManager {
         return String.format(Locale.getDefault(), "%d:%02d %s", h12, m, amPm)
     }
 
-    fun isWhitelistedDuringBedtime(context: Context, pkg: String): Boolean {
-        if (pkg == context.packageName) return true
-        if (pkg in bedtimeWhitelistedExact) return true
-        if (pkg.contains("dialer") || pkg.contains("incallui") || pkg.contains("telecom")) return true
-        if (pkg.contains("deskclock") || pkg.contains("clock")) return true
-        if (pkg.contains("inputmethod") || pkg.contains("keyboard") || pkg.contains("gboard")) return true
+    fun getCustomBedtimePackages(context: Context): Set<String> {
+        val raw = LockManager.prefs(context).getString(KEY_BEDTIME_CUSTOM_PKGS, "") ?: ""
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
 
-        // Allow default launcher / home screen so user isn't trapped in a loop on home,
-        // while any non-whitelisted app launch triggers Bedtime lock screen.
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val res = context.packageManager.resolveActivity(homeIntent, 0)
-        if (res?.activityInfo?.packageName == pkg) return true
+    fun toggleCustomBedtimePackage(context: Context, pkg: String, blocked: Boolean) {
+        val cur = getCustomBedtimePackages(context).toMutableSet()
+        if (blocked) cur.add(pkg) else cur.remove(pkg)
+        LockManager.prefs(context).edit()
+            .putString(KEY_BEDTIME_CUSTOM_PKGS, cur.joinToString(","))
+            .apply()
+    }
 
-        // Only block user-launchable apps (plus browsers/settings); system services stay untouched
-        return context.packageManager.getLaunchIntentForPackage(pkg) == null &&
-            pkg != AppTimeTracker.GOOGLE_APP_PKG &&
-            pkg != AppTimeTracker.VIRTUAL_GEMINI_PKG
+    fun isBlockedDuringBedtime(context: Context, pkg: String): Boolean {
+        if (pkg == context.packageName) return false
+        if (pkg in bedtimeDefaultBlockedPackages) return true
+        if (pkg in getCustomBedtimePackages(context)) return true
+
+        // Automatically block ANY installed browser capable of opening web links
+        return isBrowserPackage(context, pkg)
+    }
+
+    private fun isBrowserPackage(context: Context, pkg: String): Boolean {
+        return try {
+            val viewIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                `package` = pkg
+            }
+            val resolved = context.packageManager.queryIntentActivities(viewIntent, 0)
+            resolved.isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun getDailyLimitMinutes(context: Context, pkg: String): Int {
