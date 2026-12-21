@@ -251,11 +251,11 @@ object ProtectionManager {
 
     fun isBrowserPackage(context: Context, pkg: String): Boolean {
         return try {
-            val viewIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
+            val browserIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_APP_BROWSER)
                 `package` = pkg
             }
-            val resolved = context.packageManager.queryIntentActivities(viewIntent, 0)
+            val resolved = context.packageManager.queryIntentActivities(browserIntent, 0)
             resolved.isNotEmpty()
         } catch (_: Exception) {
             false
