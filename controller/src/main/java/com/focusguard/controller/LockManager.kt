@@ -34,7 +34,12 @@ object LockManager {
         "youtu.be",
         "youtube-nocookie.com",
         "venice.ai",
-        "app.venice.ai"
+        "app.venice.ai",
+        "gemini.google.com",
+        "bard.google.com",
+        "aistudio.google.com",
+        "grok.com",
+        "x.ai"
     )
 
     private const val PREFS_NAME = "focus_guard_prefs"

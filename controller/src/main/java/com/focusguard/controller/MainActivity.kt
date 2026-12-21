@@ -763,6 +763,22 @@ class MainActivity : Activity() {
         super.onResume()
         LockManager.unlockDeveloperOptionsForBanking(this)
         LockManager.clearDnsLockIfAutomatic(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
+        if (dpm.isDeviceOwnerApp(packageName)) {
+            val admin = FocusAdminReceiver.getComponentName(this)
+            val browserActive = LockManager.browserPackages.any { bPkg ->
+                LockManager.isPackageInstalled(this, bPkg) &&
+                    dpm.getApplicationRestrictions(admin, bPkg).getBoolean("ForceGoogleSafeSearch", false)
+            }
+            if (browserActive) {
+                LockManager.applyBrowserPolicies(this, true)
+            }
+        }
         refreshUi()
         if (currentTab == 1) {
             uiHandler.removeCallbacks(usageTicker)

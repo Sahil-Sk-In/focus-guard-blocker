@@ -83,8 +83,13 @@ class AppDetailActivity : Activity() {
         topBar.addView(titleCol)
 
         val limitBtn = TextView(this).apply {
+            val isHard = ProtectionManager.isHardLimitedPackage(pkg)
             val curLimit = ProtectionManager.getDailyLimitMinutes(this@AppDetailActivity, pkg)
-            text = if (curLimit > 0) "Limit: ${curLimit}m" else "Set Limit"
+            text = when {
+                isHard -> "Hard Limit: ${curLimit}m"
+                curLimit > 0 -> "Limit: ${curLimit}m"
+                else -> "Set Limit"
+            }
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(if (curLimit > 0) "#991B1B" else "#1D4ED8"))
@@ -94,7 +99,17 @@ class AppDetailActivity : Activity() {
                 99
             )
             setPadding(dp(12), dp(7), dp(12), dp(7))
-            setOnClickListener { showDailyLimitDialog(this) }
+            setOnClickListener {
+                if (isHard) {
+                    android.widget.Toast.makeText(
+                        this@AppDetailActivity,
+                        "Built-in hard limit (${curLimit}m/day) cannot be disabled.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    showDailyLimitDialog(this)
+                }
+            }
         }
         if (pkg != packageName) {
             topBar.addView(limitBtn)

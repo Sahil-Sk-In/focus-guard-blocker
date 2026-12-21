@@ -20,6 +20,19 @@ object ProtectionManager {
     const val DEFAULT_BEDTIME_START_MIN = 22 * 60 // 10:00 PM
     const val DEFAULT_BEDTIME_END_MIN = 6 * 60    // 6:00 AM
 
+    val hardDailyLimitsMinutes: Map<String, Int> = mapOf(
+        AppTimeTracker.VIRTUAL_GEMINI_PKG to 40
+    )
+
+    val autoRemoveDistractionPackages: Set<String> = setOf(
+        "com.instagram.lite",
+        "ai.character.app",
+        "com.chai.app",
+        "com.talkie.ai",
+        "com.polyai.app",
+        "ai.x.grok"
+    )
+
     val preinstalledBrowsersToHide = listOf(
         "com.mi.globalbrowser",
         "com.miui.browser"
@@ -236,7 +249,7 @@ object ProtectionManager {
         return result.sortedBy { it.second.lowercase(Locale.getDefault()) }
     }
 
-    private fun isBrowserPackage(context: Context, pkg: String): Boolean {
+    fun isBrowserPackage(context: Context, pkg: String): Boolean {
         return try {
             val viewIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
@@ -249,8 +262,16 @@ object ProtectionManager {
         }
     }
 
+    fun isHardLimitedPackage(pkg: String): Boolean = hardDailyLimitsMinutes.containsKey(pkg)
+
     fun getDailyLimitMinutes(context: Context, pkg: String): Int {
-        return LockManager.prefs(context).getInt(KEY_LIMIT_PREFIX + pkg, 0)
+        val hard = hardDailyLimitsMinutes[pkg] ?: 0
+        val custom = LockManager.prefs(context).getInt(KEY_LIMIT_PREFIX + pkg, 0)
+        return when {
+            hard > 0 && custom > 0 -> minOf(hard, custom)
+            hard > 0 -> hard
+            else -> custom
+        }
     }
 
     fun setDailyLimitMinutes(context: Context, pkg: String, minutes: Int) {
