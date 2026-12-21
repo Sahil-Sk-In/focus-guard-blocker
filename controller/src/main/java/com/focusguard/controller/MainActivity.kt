@@ -101,6 +101,7 @@ class MainActivity : Activity() {
     private lateinit var bedtimeSubText: TextView
     private lateinit var bedtimeTimeBtn: Button
     private lateinit var bedtimeAppsBtn: Button
+    private lateinit var bedtimeViewListBtn: Button
     private lateinit var customSitesInput: EditText
     private lateinit var addSitesButton: Button
     private lateinit var dnsHostInput: EditText
@@ -319,7 +320,14 @@ class MainActivity : Activity() {
             bgColor = "#334155",
             textColor = "#FFFFFF"
         ) { openExtraBedtimeAppsPicker() }
-        bedtimeCard.addView(bedtimeAppsBtn)
+        bedtimeCard.addView(bedtimeAppsBtn, itemMargins())
+
+        bedtimeViewListBtn = makeStyledButton(
+            label = "View Blocked Bedtime Apps",
+            bgColor = "#1E293B",
+            textColor = "#FFFFFF"
+        ) { openViewBedtimeBlockedDialog() }
+        bedtimeCard.addView(bedtimeViewListBtn)
         col.addView(bedtimeCard, cardMargins())
 
         val customCard = makeCard()
@@ -1734,6 +1742,65 @@ class MainActivity : Activity() {
             .setTitle("Extra Apps to Block at Bedtime")
             .setView(listView)
             .setPositiveButton("Done") { _, _ -> refreshUi() }
+            .show()
+    }
+
+    private fun openViewBedtimeBlockedDialog() {
+        val blocked = ProtectionManager.getInstalledBedtimeBlockedApps(this)
+        if (blocked.isEmpty()) {
+            Toast.makeText(this, "No matching apps found on device", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val listView = android.widget.ListView(this).apply {
+            divider = null
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount(): Int = blocked.size
+            override fun getItem(position: Int): Any = blocked[position]
+            override fun getItemId(position: Int): Long = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
+                val (pkg, appName, tag) = blocked[position]
+                val row = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(18), dp(10), dp(18), dp(10))
+                }
+                val iconView = buildAppIconView(pkg, appName, "#334155")
+                val nameView = TextView(this@MainActivity).apply {
+                    text = appName
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#0F172A"))
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(12), 0, dp(8), 0)
+                    }
+                }
+                val tagView = TextView(this@MainActivity).apply {
+                    text = tag
+                    textSize = 11f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (tag == "Extra") "#1D4ED8" else "#991B1B"))
+                    background = makeRoundedBox(
+                        if (tag == "Extra") "#EFF6FF" else "#FEE2E2",
+                        if (tag == "Extra") "#BFDBFE" else "#FECACA",
+                        10
+                    )
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                }
+                row.addView(iconView)
+                row.addView(nameView)
+                row.addView(tagView)
+                return row
+            }
+        }
+        listView.adapter = adapter
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Blocked in Bedtime (${blocked.size} apps)")
+            .setView(listView)
+            .setPositiveButton("Close", null)
             .show()
     }
 

@@ -208,6 +208,34 @@ object ProtectionManager {
         return isBrowserPackage(context, pkg)
     }
 
+    fun getInstalledBedtimeBlockedApps(context: Context): List<Triple<String, String, String>> {
+        val pm = context.packageManager
+        val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val installedLaunchable = pm.queryIntentActivities(mainIntent, 0)
+            .mapNotNull { it.activityInfo?.packageName }
+            .toMutableSet()
+        // Include Google App / Gemini if installed even if launcher alias differs
+        for (pkg in bedtimeDefaultBlockedPackages) {
+            if (LockManager.isPackageInstalled(context, pkg)) {
+                installedLaunchable.add(pkg)
+            }
+        }
+        val custom = getCustomBedtimePackages(context)
+        val result = mutableListOf<Triple<String, String, String>>()
+        for (pkg in installedLaunchable) {
+            if (pkg == context.packageName) continue
+            val tag = when {
+                pkg in bedtimeDefaultBlockedPackages -> "Built-in"
+                pkg in custom -> "Extra"
+                isBrowserPackage(context, pkg) -> "Browser"
+                else -> continue
+            }
+            val label = AppTimeTracker.resolveAppName(context, pkg)
+            result.add(Triple(pkg, label, tag))
+        }
+        return result.sortedBy { it.second.lowercase(Locale.getDefault()) }
+    }
+
     private fun isBrowserPackage(context: Context, pkg: String): Boolean {
         return try {
             val viewIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")).apply {
