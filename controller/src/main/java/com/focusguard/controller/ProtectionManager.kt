@@ -16,6 +16,7 @@ object ProtectionManager {
     const val KEY_BEDTIME_EMERGENCY_UNTIL = "bedtime_emergency_until"
     private const val KEY_LIMIT_PREFIX = "app_limit_min_"
     private const val KEY_BEDTIME_CUSTOM_PKGS = "bedtime_custom_pkgs"
+    private const val KEY_PAYMENT_PAUSE_UNTIL = "payment_pause_until"
 
     const val DEFAULT_BEDTIME_START_MIN = 22 * 60 // 10:00 PM
     const val DEFAULT_BEDTIME_END_MIN = 6 * 60    // 6:00 AM
@@ -375,6 +376,29 @@ object ProtectionManager {
         PackageMonitorReceiver.showBlockedNotification(context, appLabel, pkg)
     }
 
+    fun isPaymentPauseActive(context: Context): Boolean {
+        return System.currentTimeMillis() < LockManager.prefs(context).getLong(KEY_PAYMENT_PAUSE_UNTIL, 0L)
+    }
+
+    fun startPaymentPause(context: Context) {
+        val until = System.currentTimeMillis() + 10 * 60_000L
+        LockManager.prefs(context).edit().putLong(KEY_PAYMENT_PAUSE_UNTIL, until).apply()
+        LockManager.appendReasonLog(context, "Payment Pause (10m)", "Temporary Accessibility pause for UPI/Paytm")
+
+        val am = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        val pi = android.app.PendingIntent.getBroadcast(
+            context,
+            9090,
+            Intent(context, PaymentReminderReceiver::class.java),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        am.set(android.app.AlarmManager.RTC_WAKEUP, until, pi)
+    }
+
+    fun clearPaymentPause(context: Context) {
+        LockManager.prefs(context).edit().remove(KEY_PAYMENT_PAUSE_UNTIL).apply()
+    }
+
     fun isSettingsTamperScreen(
         context: Context,
         pkg: String,
@@ -394,16 +418,21 @@ object ProtectionManager {
         val mentionsFocusGuard = txt.contains("focusguard") || txt.contains("focus guard")
         if (!mentionsFocusGuard) return false
 
-        return txt.contains("accessibility") ||
-            txt.contains("usage tracker") ||
-            txt.contains("device admin") ||
+        val paymentPause = isPaymentPauseActive(context)
+        val isDangerScreen = txt.contains("device admin") ||
             txt.contains("deactivate") ||
             txt.contains("uninstall") ||
             txt.contains("force stop") ||
             txt.contains("clear data") ||
             txt.contains("battery") ||
             cls.contains("installedappdetails") ||
-            cls.contains("deviceadmin") ||
+            cls.contains("deviceadmin")
+        if (isDangerScreen) return true
+
+        if (paymentPause) return false
+
+        return txt.contains("accessibility") ||
+            txt.contains("usage tracker") ||
             cls.contains("accessibility")
     }
 }

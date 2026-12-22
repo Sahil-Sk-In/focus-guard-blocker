@@ -68,6 +68,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".PaymentReminderReceiver"
+            android:exported="false" />
+
         <service
             android:name=".UsageTrackerService"
             android:exported="true"

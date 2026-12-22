@@ -43,6 +43,7 @@ class UsageTrackerService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        ProtectionManager.clearPaymentPause(this)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SHUTDOWN)

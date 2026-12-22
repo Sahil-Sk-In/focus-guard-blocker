@@ -90,6 +90,7 @@ class MainActivity : Activity() {
 
     // Shield tab
     private lateinit var enableAllButton: Button
+    private lateinit var paymentPauseButton: Button
     private lateinit var appsSwitch: Switch
     private lateinit var appsSubText: TextView
     private lateinit var browserSwitch: Switch
@@ -257,8 +258,14 @@ class MainActivity : Activity() {
             Toast.makeText(this, "All policies enabled & locked", Toast.LENGTH_SHORT).show()
             refreshUi()
         }
+        paymentPauseButton = makeStyledButton(
+            label = "Paytm / UPI Payment Pause (10m)",
+            bgColor = "#0F766E",
+            textColor = "#FFFFFF"
+        ) { handlePaymentPauseClick() }
         infoCard.addView(statusDetailText)
-        infoCard.addView(enableAllButton)
+        infoCard.addView(enableAllButton, itemMargins())
+        infoCard.addView(paymentPauseButton)
         col.addView(infoCard, cardMargins())
 
         val togglesCard = makeCard()
@@ -858,6 +865,11 @@ class MainActivity : Activity() {
         }
 
         setButtonEnabled(enableAllButton, isOwner)
+        paymentPauseButton.text = if (!isTrackerAccessibilityEnabled()) {
+            "Re-enable Usage Tracker (After Payment)"
+        } else {
+            "Paytm / UPI Payment Pause (10m)"
+        }
 
         var installedCount = 0
         var hiddenCount = 0
@@ -1924,6 +1936,23 @@ class MainActivity : Activity() {
             stateListAnimator = null
             setOnClickListener { onClick() }
         }
+    }
+
+    private fun handlePaymentPauseClick() {
+        if (!isTrackerAccessibilityEnabled()) {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Paytm / UPI Payment Pause")
+            .setMessage("Apps like Paytm block payments while Accessibility is ON.\n\nTap 'Open Accessibility' to turn OFF FocusGuard Usage Tracker for 10 minutes, complete your payment, then turn it back ON.")
+            .setPositiveButton("Open Accessibility (10m Pause)") { _, _ ->
+                ProtectionManager.startPaymentPause(this)
+                Toast.makeText(this, "10-min Accessibility pause active. Turn it off, pay, then turn back on!", Toast.LENGTH_LONG).show()
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun openBedtimeTimePicker() {
