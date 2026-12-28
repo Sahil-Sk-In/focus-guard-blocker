@@ -1474,9 +1474,7 @@ class MainActivity : Activity() {
             }
             row.addView(nameView)
             row.addView(pillView)
-            val appsLocked = LockManager.prefs(this).getBoolean(LockManager.KEY_APPS_LOCK_ENABLED, false) ||
-                (isOwner && dpm.isApplicationHidden(admin, pkg))
-            if (installed && isOwner && !appsLocked) {
+            if (installed && isOwner) {
                 val delBtn = makeStyledButton("Delete", "#FEE2E2", "#991B1B") {
                     AlertDialog.Builder(this)
                         .setTitle("Uninstall $label?")
@@ -1501,6 +1499,34 @@ class MainActivity : Activity() {
 
             val bottomGap = if (index == LockManager.targetPackages.lastIndex) 0 else 8
             packagesContainer.addView(row, itemMargins(bottomDp = bottomGap))
+        }
+
+        val installedTargets = LockManager.targetPackages.filter { (pkg, _) ->
+            LockManager.isPackageInstalled(this, pkg)
+        }
+        if (isOwner && installedTargets.isNotEmpty()) {
+            val removeAllStubsBtn = makeStyledButton(
+                label = "Unlock & Delete All Installed (${installedTargets.size})",
+                bgColor = "#DC2626",
+                textColor = "#FFFFFF"
+            ) {
+                AlertDialog.Builder(this)
+                    .setTitle("Delete All Installed Stubs?")
+                    .setMessage("This will immediately unlock and uninstall all ${installedTargets.size} installed package(s) without disabling any FocusGuard protections.")
+                    .setPositiveButton("Delete All") { _, _ ->
+                        for ((pkg, _) in installedTargets) {
+                            LockManager.uninstallPackage(this, pkg)
+                        }
+                        Toast.makeText(this, "Uninstalling ${installedTargets.size} package(s)...", Toast.LENGTH_LONG).show()
+                        uiHandler.postDelayed({ refreshUi() }, 1500L)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+            packagesContainer.addView(removeAllStubsBtn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(12), 0, 0) })
         }
 
         logsContainer.removeAllViews()
